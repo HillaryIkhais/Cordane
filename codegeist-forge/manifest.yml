@@ -1,0 +1,476 @@
+# ====================================================================
+# Cordane — Contract Control
+# Native Atlassian Forge application for Jira. Codegeist 2026.
+#
+# Schema notes (verified against @forge/manifest 13.9.1, shipped with
+# @forge/cli 16.0.0, not against memory):
+#
+#   - `app` is required; `app.id` is injected by `forge register`; the
+#     placeholder below is replaced with the real app ARI at registration.
+#   - `app.runtime.name` is required (nodejs24.x).
+#   - Backend functions live under `modules.function`, NOT a top-level
+#     `functions:`. Handler format is `file.function`, relative to `src/`.
+#   - `modules.function.key` max 23 chars.
+#   - `modules.function` keys are referenced by `modules.X.resolver.function`
+#     (Custom UI) and `modules.action.function` (Rovo).
+#   - `modules.X.function` is NOT the Custom UI invoke path.
+#   - `modules.action` uses `actionVerb` + `inputs`, NOT `input`/`output`.
+#   - `modules.action.type` is absent; `modules.action.actionVerb` is required.
+#   - `rovo:agent.prompt`, NOT `systemPrompt`; `actions` are action keys.
+#   - `rovo:mcp.tools` is a list of action key strings.
+#   - `permissions.scopes: [storage:app]`; `api:`/`fetch:`/`asap:` were
+#     replaced by `permissions.external.fetch`.
+#   - `resources[].key` max 23 chars; no `bindings`.
+# ====================================================================
+
+app:
+  # `forge register` replaces this placeholder with your real app ARI,
+  # ari:cloud:ecosystem::app/<app-id>. It is not a secret.
+  id: ari:cloud:ecosystem::app/00000000-0000-4000-8000-000000000000
+  runtime:
+    name: nodejs24.x
+  description: >
+    Cordane — Contract Control. Turns contractual obligations into verifiable
+    operational controls, detects when amendments invalidate existing work or
+    evidence, and makes teams prove that their current processes satisfy the
+    agreement. Native Atlassian Forge application for Jira.
+
+# ------------------------------------------------------------------
+# Permissions — least privilege
+# ------------------------------------------------------------------
+permissions:
+  scopes:
+    # @forge/kvs requires `storage:app`. Data is namespaced per installation
+    # by the platform; nothing is shared across tenants.
+    - storage:app
+    # create / link remediation work; read issues, projects, users
+    - read:jira-work
+    - write:jira-work
+    - read:jira-user
+
+# ------------------------------------------------------------------
+# Resources
+# ------------------------------------------------------------------
+resources:
+  # Custom UI build output. `npm run build` in ./frontend writes here.
+  - key: cordane-room
+    path: frontend/dist
+
+# ------------------------------------------------------------------
+# Modules
+# ------------------------------------------------------------------
+modules:
+  # ---------------------------
+  # Forge LLMs
+  # ---------------------------
+  # The @forge/llm SDK refuses to run unless this module is declared.
+  llm:
+    - key: cordane-llm
+      model:
+        - claude
+
+  # ---------------------------
+  # Backend functions
+  # ---------------------------
+  function:
+    # Custom UI resolver host (@forge/resolver).
+    - key: resolver
+      handler: index.handler
+
+    # --- Rovo / shared-action-layer operations (plain FaaS) ----------
+    - key: register-contract
+      handler: resolvers.registerContractResolver
+    - key: extract-controls
+      handler: resolvers.extractControlsResolver
+    - key: review-controls
+      handler: resolvers.reviewControlsResolver
+    - key: compare-versions
+      handler: resolvers.compareVersionsResolver
+    - key: get-amendment-impact
+      handler: resolvers.getAmendmentImpactResolver
+    - key: create-remediation
+      handler: resolvers.createRemediationResolver
+    - key: submit-evidence
+      handler: resolvers.submitEvidenceResolver
+    - key: verify-evidence
+      handler: resolvers.verifyEvidenceResolver
+    - key: get-control-status
+      handler: resolvers.getControlStatusResolver
+    - key: generate-audit-receipt
+      handler: resolvers.generateAuditReceiptResolver
+    - key: get-audit-trail
+      handler: resolvers.getAuditTrailResolver
+
+  # ---------------------------
+  # Jira UI
+  # ---------------------------
+  jira:issuePanel:
+    - key: cordane-control-panel
+      title: Cordane Control
+      icon: resource:cordane-room;icon.svg
+      resource: cordane-room
+      resolver:
+        function: resolver
+
+  jira:globalPage:
+    - key: cordane-control-room
+      title: Cordane Control Room
+      icon: resource:cordane-room;icon.svg
+      resource: cordane-room
+      resolver:
+        function: resolver
+
+  jira:projectPage:
+    - key: cordane-project-page
+      title: Cordane Control Room
+      icon: resource:cordane-room;icon.svg
+      resource: cordane-room
+      resolver:
+        function: resolver
+
+  # ---------------------------
+  # Rovo Agent
+  # ---------------------------
+  rovo:agent:
+    - key: cordane-rovo-agent
+      name: Cordane Contract Control
+      description: >
+        Answers questions about contractual controls, stale evidence after
+        amendments, and outstanding obligations. Retrieves actual Cordane
+        records and invokes typed Cordane actions.
+      prompt: >
+        You are the Cordane Contract Control agent. You help users understand
+        whether their organisation is actually fulfilling its contractual
+        commitments. You retrieve actual Cordane records (contracts, controls,
+        evidence, amendment impacts) and invoke the Cordane shared actions;
+        you never invent contract facts, you never claim to have performed an
+        action you did not perform, and you never report a control as verified
+        merely because its Jira issue is closed. Every verdict you relay must
+        include the reason it gives. When a call returns an error, say plainly
+        that it failed and what it said. When a user asks about staleness,
+        impact, or outstanding obligations, call the appropriate Cordane
+        action and report what the records actually say. Consequential changes
+        (HIGH or CRITICAL controls, contractual obligations changed by an
+        amendment, evidence invalidated) require human approval; surface
+        `humanDecisionRequired` and `requiresHumanReview` outputs rather than
+        overriding them. You cannot approve high-risk verification yourself
+        unless a named human explicitly instructs you.
+      conversationStarters:
+        - Which controls are stale after the latest amendment?
+        - What evidence is still outstanding?
+        - Show me the amendment impact for clause 8.2.
+      actions:
+        - rovo-register-contract
+        - rovo-extract-controls
+        - rovo-review-controls
+        - rovo-compare-versions
+        - rovo-get-impact
+        - rovo-create-remediation
+        - rovo-submit-evidence
+        - rovo-verify-evidence
+        - rovo-get-status
+        - rovo-audit-receipt
+
+  # ---------------------------
+  # Rovo Actions (shared action layer; both UI and Rovo call the same
+  # deterministic operations in src/actions/)
+  # ---------------------------
+  action:
+    - key: rovo-register-contract
+      name: Register Cordane contract
+      function: register-contract
+      actionVerb: CREATE
+      description: >
+        Registers a signed agreement or amendment version. Supply
+        counterparty, title, version, originalDocumentReference, extractedText,
+        createdBy. Clause text is stored verbatim; nothing is invented.
+      inputs:
+        counterparty:
+          title: Counterparty
+          type: string
+          required: true
+          description: The other party to the contract.
+        title:
+          title: Contract title
+          type: string
+          required: true
+          description: The agreement's title. Amendments share the title with the base version.
+        version:
+          title: Contract version
+          type: string
+          required: true
+          description: Version identifier, e.g. v1, v2, amendment-3.
+        originalDocumentReference:
+          title: Source document reference
+          type: string
+          required: true
+          description: Where the document lives (Confluence page, drive link, ...).
+        extractedText:
+          title: Full contract text
+          type: string
+          required: true
+          description: The complete contract text, already extracted. Required.
+        createdBy:
+          title: Registered by
+          type: string
+          required: true
+          description: The account or person registering this version.
+
+    - key: rovo-extract-controls
+      name: Extract Cordane controls
+      function: extract-controls
+      actionVerb: CREATE
+      description: >
+        Extracts clause-grounded controls from a registered contract version.
+        A control is only created if its sourceQuote appears verbatim in the
+        source clause; ungrounded proposals are rejected, not downgraded.
+      inputs:
+        contractId:
+          title: Contract ID
+          type: string
+          required: true
+          description: The Cordane contract ID.
+        versionId:
+          title: Version ID
+          type: string
+          required: true
+          description: The contract version to extract controls from. Required.
+        createdBy:
+          title: Requested by
+          type: string
+          required: false
+          description: The account requesting extraction.
+
+    - key: rovo-review-controls
+      name: Review Cordane controls
+      function: review-controls
+      actionVerb: UPDATE
+      description: >
+        Applies specialist findings to a control and re-evaluates it. Every
+        outcome carries a human-readable reason. HIGH or CRITICAL risk is
+        never auto-approved.
+      inputs:
+        controlId:
+          title: Control ID
+          type: string
+          required: true
+          description: The Cordane control ID. Required.
+        specialistFindings:
+          title: Specialist findings
+          type: string
+          required: false
+          description: >
+            JSON-encoded array of findings. Each finding: specialist (LEGAL,
+            FINANCE, RISK or OPERATIONS), claim, sourceReference,
+            unresolvedQuestions (string[]), confidence (HIGH/MEDIUM/LOW);
+            optional concern, proposedAction.
+        reviewer:
+          title: Reviewer
+          type: string
+          required: true
+          description: The human reviewer account ID or name.
+
+    - key: rovo-compare-versions
+      name: Compare Cordane contract versions
+      function: compare-versions
+      actionVerb: CREATE
+      description: >
+        Compares prior and new versions. Only clauses that actually changed
+        are reconsidered; only affected evidence is invalidated; unrelated
+        evidence is preserved; unaffected controls are recorded with a reason.
+        Consequential changes set humanDecisionRequired.
+      inputs:
+        contractId:
+          title: Contract ID
+          type: string
+          required: true
+          description: The Cordane contract ID. Required.
+        priorVersionId:
+          title: Prior version ID
+          type: string
+          required: true
+          description: The base version. Required.
+        newVersionId:
+          title: New version ID
+          type: string
+          required: true
+          description: The amendment version. Required.
+        submittedBy:
+          title: Submitted by
+          type: string
+          required: false
+          description: The account requesting the comparison.
+
+    - key: rovo-get-impact
+      name: Get Cordane amendment impact
+      function: get-amendment-impact
+      actionVerb: GET
+      description: Returns the amendment impact, affected controls, stale evidence, evaluated-and-left-intact controls, and required remediation.
+      inputs:
+        impactId:
+          title: Impact ID
+          type: string
+          required: true
+          description: The Cordane amendment impact ID. Required.
+
+    - key: rovo-create-remediation
+      name: Create Cordane remediation issue
+      function: create-remediation
+      actionVerb: CREATE
+      description: >
+        Creates (or links an existing) Jira remediation issue for a control.
+        The issue restates the contractual obligation and acceptance criteria.
+        Jira completion does not verify evidence; only verify-evidence can.
+      inputs:
+        contractId:
+          title: Contract ID
+          type: string
+          required: true
+          description: The Cordane contract ID. Required.
+        controlId:
+          title: Control ID
+          type: string
+          required: true
+          description: The Cordane control ID. Required.
+        projectKey:
+          title: Jira project key
+          type: string
+          required: true
+          description: The Jira project in which to create remediation. Required.
+        summary:
+          title: Issue summary
+          type: string
+          required: false
+          description: Optional summary; a clause-based summary is built otherwise.
+        issueType:
+          title: Issue type
+          type: string
+          required: false
+          description: Jira issue type; defaults to Task.
+        assigneeAccountId:
+          title: Assignee account ID
+          type: string
+          required: false
+          description: Optional Jira account ID to assign.
+
+    - key: rovo-submit-evidence
+      name: Submit Cordane evidence
+      function: submit-evidence
+      actionVerb: CREATE
+      description: >
+        Submits evidence for a control against a contract version. Evidence is
+        recorded; it is not verified by submission, and Jira completion does
+        not verify it.
+      inputs:
+        contractId:
+          title: Contract ID
+          type: string
+          required: true
+          description: The Cordane contract ID. Required.
+        controlId:
+          title: Control ID
+          type: string
+          required: true
+          description: The Cordane control ID. Required.
+        evidenceReference:
+          title: Evidence reference
+          type: string
+          required: true
+          description: A link or reference to the evidence. Required.
+        evidenceType:
+          title: Evidence type
+          type: string
+          required: false
+          description: >
+            One of document, issue_attachment, confluence_page,
+            linked_work_item. Defaults to document.
+        submitter:
+          title: Submitter
+          type: string
+          required: true
+          description: Who submitted the evidence. Required.
+        contractVersion:
+          title: Contract version
+          type: string
+          required: true
+          description: The contract version id the evidence addresses. Required.
+
+    - key: rovo-verify-evidence
+      name: Verify Cordane evidence
+      function: verify-evidence
+      actionVerb: UPDATE
+      description: >
+        Verifies evidence against acceptance criteria. A Jira issue marked
+        DONE does not satisfy this check. HIGH or CRITICAL risk needs human
+        approval (allowAutomatedHighRisk); failures yield
+        REQUIRES_HUMAN_REVIEW, INSUFFICIENT_EVIDENCE, STALE or REJECTED.
+      inputs:
+        contractId:
+          title: Contract ID
+          type: string
+          required: true
+          description: The Cordane contract ID. Required.
+        evidenceId:
+          title: Evidence ID
+          type: string
+          required: true
+          description: The Cordane evidence ID. Required.
+        reviewer:
+          title: Reviewer
+          type: string
+          required: true
+          description: The human reviewer account ID or name. Required.
+        allowAutomatedHighRisk:
+          title: Human-approved high risk
+          type: boolean
+          required: false
+          description: Explicit human approval to verify a HIGH or CRITICAL control. Required for those.
+
+    - key: rovo-get-status
+      name: Get Cordane control status
+      function: get-control-status
+      actionVerb: GET
+      description: Returns the control, its evidence, verification result and linked Jira issues. With no controlId or issueKey, returns the whole Control Room. With issueKey, returns the control linked to that Jira issue.
+      inputs:
+        controlId:
+          title: Control ID
+          type: string
+          required: false
+          description: The Cordane control ID (optional).
+        issueKey:
+          title: Jira issue key
+          type: string
+          required: false
+          description: The Jira issue key to find the linked control (optional).
+
+    - key: rovo-audit-receipt
+      name: Generate Cordane audit receipt
+      function: generate-audit-receipt
+      actionVerb: GET
+      description: >
+        Returns a recomputed, deterministic audit receipt for a control and
+        its evidence: contract version, clause, verification outcome and
+        reason, evidence history, amendment invalidations, and linked Jira
+        issues. Old receipts are never deleted.
+      inputs:
+        controlId:
+          title: Control ID
+          type: string
+          required: true
+          description: The Cordane control ID. Required.
+        evidenceId:
+          title: Evidence ID
+          type: string
+          required: true
+          description: The evidence to include. Required.
+
+  # ---------------------------
+  # Rovo MCP (preview): read-only tools + all shared actions
+  # ---------------------------
+  rovo:mcp:
+    - key: cordane-rovo-mcp
+      name: Cordane Control MCP
+      tools:
+        - rovo-get-status
+        - rovo-get-impact
+        - rovo-audit-receipt

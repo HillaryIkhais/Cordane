@@ -1,0 +1,487 @@
+/**
+ * Cordane — Contract Control
+ * Forge resolvers.
+ *
+ * Every resolver is a thin shell around the shared action layer:
+ *
+ *   1. Construct a store for THIS invocation. Nothing tenant-bearing lives at
+ *      module scope, so one installation can never see another installation's
+ *      data.
+ *   2. Open a unit of work.
+ *   3. Run the shared action, which stages every change.
+ *   4. Claim the contract revision, verify it did not move, and commit every
+ *      staged change in ONE transaction.
+ *
+ * Read-only resolvers skip the lock and the commit entirely.
+ *
+ * A failure is reported truthfully. The resolvers never return a successful
+ * result for work that did not happen.
+ */
+
+import {
+  registerContract,
+  extractControls,
+  reviewControls,
+  compareContractVersions,
+  getAmendmentImpact,
+  createRemediationIssue,
+  submitControlEvidence,
+  verifyControlEvidence,
+  getControlStatus,
+  getControlRoom,
+  generateAuditReceipt,
+} from "./actions";
+import { CordaneStore, type UnitOfWork } from "./kvs/store";
+import { EvidenceType, type SpecialistFinding } from "./types";
+import { ForgeBackend, RevisionConflictError, StorageLimitError } from "./kvs/backend";
+import { ForgeJira, type JiraService } from "./jira";
+
+/* ------------------------------------------------------------------ */
+/* Dependency construction                                             */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Build the storage backend for this invocation.
+ *
+ * Inside Forge, `@forge/kvs` is auto-namespaced per installation, which gives
+ * tenant isolation for free. Failures are reported truthfully.
+ *
+ * The in-memory backend is NEVER selected implicitly: a production
+ * installation must not silently serve volatile, fabricated state. Tests
+ * construct `MemoryBackend` explicitly.
+ */
+function buildBackend(): any {
+  return new ForgeBackend();
+}
+
+/**
+ * Build the Jira service for this invocation.
+ *
+ * Jira REST is reached through `@forge/api` `requestJira`. The in-memory fake
+ * is NEVER selected implicitly: reporting remediation that was not actually
+ * filed would be a false report. Failures propagate to the caller.
+ */
+function buildJira(): JiraService {
+  return new ForgeJira();
+}
+
+function buildStore(): CordaneStore {
+  return new CordaneStore(buildBackend());
+}
+
+/* ------------------------------------------------------------------ */
+/* Mutation plumbing                                                   */
+/* ------------------------------------------------------------------ */
+
+export interface ActionContext {
+  uow: UnitOfWork;
+  store: CordaneStore;
+  jira: JiraService;
+  actor: string;
+}
+
+/**
+ * Run a mutating action transactionally.
+ *
+ * The action runs while an exclusive lock is held, the contract's revision is
+ * claimed, and the revision is re-checked immediately before the commit. If
+ * the revision moved, the write is REFUSED with REVISION_CONFLICT rather than
+ * overwriting a concurrent change.
+ */
+async function runMutation<T>(
+  contractId: string | undefined,
+  actor: string,
+  fn: (ctx: ActionContext) => Promise<T>
+): Promise<T> {
+  const store = buildStore();
+  const jira = buildJira();
+
+  const execute = async (uow: UnitOfWork): Promise<T> => {
+    const expectedRevision = contractId ? await uow.getContractRevision(contractId) : 0;
+    const claimedRevision = contractId
+      ? await uow.claimRevision(contractId, expectedRevision)
+      : 0;
+
+    const result = await fn({ uow, store, jira, actor });
+
+    if (contractId) {
+      // Re-read the revision strictly consistently. If it moved while we were
+      // working, another writer committed and we must not overwrite it.
+      const currentRevision = await store.getContractRevision(contractId);
+      if (currentRevision !== expectedRevision) {
+        throw new RevisionConflictError(
+          `Contract ${contractId} was modified concurrently (expected revision ${expectedRevision}, current ${currentRevision}). No changes were written.`,
+          { contractId, expectedRevision, currentRevision }
+        );
+      }
+      uow.setContractRevision(contractId, claimedRevision);
+      await uow.commit(uow.revisionMap(contractId, claimedRevision));
+    } else {
+      await uow.commit();
+    }
+
+    return result;
+  };
+
+  if (!contractId) {
+    return execute(store.begin());
+  }
+  return store.withContractLock(contractId, execute);
+}
+
+/** Run a read-only action. */
+async function runRead<T>(fn: (ctx: ActionContext) => Promise<T>): Promise<T> {
+  const store = buildStore();
+  return fn({ uow: store.begin(), store, jira: buildJira(), actor: "system" });
+}
+
+/**
+ * Convert a thrown error into a truthful, typed failure payload.
+ *
+ * The UI and Rovo both need to distinguish "the action failed" from "the
+ * action succeeded with a negative result". A failed action never returns a
+ * success shape.
+ */
+export function toFailure(err: unknown): { error: string; code: string; detail?: unknown } {
+  if (err instanceof RevisionConflictError) {
+    return { error: err.message, code: err.code, detail: err.detail };
+  }
+  if (err instanceof StorageLimitError) {
+    return { error: err.message, code: err.code, detail: err.detail };
+  }
+  const message = err instanceof Error ? err.message : String(err);
+  return { error: message, code: "ACTION_FAILED" };
+}
+
+/* ------------------------------------------------------------------ */
+/* Resolvers                                                           */
+/* ------------------------------------------------------------------ */
+
+export async function registerContractResolver(payload: any): Promise<any> {
+  const actor = payload.createdBy ?? "system";
+  try {
+    // The contract id is derived from the counterparty and title, so it is
+    // known before the action runs and the lock can be taken on it.
+    const { contractId: cid } = require("./id");
+    const contractId = cid(payload.counterparty, payload.title);
+    return await runMutation(contractId, actor, async ({ uow }) =>
+      registerContract(
+        {
+          counterparty: payload.counterparty,
+          title: payload.title,
+          version: payload.version,
+          originalDocumentReference: payload.originalDocumentReference,
+          extractedText: payload.extractedText,
+          effectiveDate: payload.effectiveDate,
+          expiryDate: payload.expiryDate,
+          priorVersionReferences: payload.priorVersionReferences,
+          createdBy: payload.createdBy ?? "system",
+        },
+        uow,
+        actor
+      )
+    );
+  } catch (err) {
+    return toFailure(err);
+  }
+}
+
+export async function extractControlsResolver(payload: any): Promise<any> {
+  const actor = payload.createdBy ?? payload.actor ?? "system";
+  try {
+    return await runMutation(payload.contractId, actor, async ({ uow, store }) => {
+      const version = await uow.getVersion(payload.versionId);
+      if (!version) {
+        throw new Error(`Version ${payload.versionId} not found`);
+      }
+      const clauses = await uow.listClausesByVersion(version.versionId);
+      return extractControls(version, clauses, uow, actor);
+    });
+  } catch (err) {
+    return toFailure(err);
+  }
+}
+
+/**
+ * Accept specialist findings as an array (UI / Rovo JSON payloads) or as a
+ * JSON-encoded array string. A malformed payload is a truthful error, never
+ * silently treated as "no findings".
+ */
+export function parseSpecialistFindings(value: unknown): SpecialistFinding[] {
+  if (value === undefined || value === null) return [];
+  if (Array.isArray(value)) return value as SpecialistFinding[];
+  if (typeof value === "string") {
+    if (value.trim().length === 0) return [];
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(value);
+    } catch (err: any) {
+      throw new Error(`specialistFindings is not valid JSON: ${err?.message ?? String(err)}`);
+    }
+    if (!Array.isArray(parsed)) {
+      throw new Error("specialistFindings must decode to an array of findings");
+    }
+    return parsed as SpecialistFinding[];
+  }
+  throw new Error("specialistFindings must be an array or a JSON-encoded array");
+}
+
+export async function reviewControlsResolver(payload: any): Promise<any> {
+  const actor = payload.reviewerAccountId ?? payload.reviewer ?? "system";
+  try {
+    const specialistFindings = parseSpecialistFindings(payload.specialistFindings);
+    return await runMutation(payload.contractId, actor, async ({ uow }) => {
+      const control = await uow.findControlAnywhere(payload.controlId);
+      if (!control) {
+        throw new Error(`Control ${payload.controlId} not found`);
+      }
+      return reviewControls(
+        {
+          controlId: payload.controlId,
+          specialistFindings,
+          reviewer: payload.reviewerAccountId ?? payload.reviewer ?? "system",
+          autoApproveLowRisk: payload.autoApproveLowRisk,
+        },
+        uow,
+        actor
+      );
+    });
+  } catch (err) {
+    return toFailure(err);
+  }
+}
+
+export async function compareVersionsResolver(payload: any): Promise<any> {
+  const actor = payload.submittedBy ?? "system";
+  try {
+    return await runMutation(payload.contractId, actor, async ({ uow }) => {
+      const prior = await uow.getVersion(payload.priorVersionId);
+      const next = await uow.getVersion(payload.newVersionId);
+      if (!prior || !next) {
+        throw new Error(
+          `Version not found: ${payload.priorVersionId} / ${payload.newVersionId}`
+        );
+      }
+      if (prior.contractId !== next.contractId) {
+        throw new Error(
+          `Versions belong to different contracts (${prior.contractId} and ${next.contractId})`
+        );
+      }
+      const priorClauses = await uow.listClausesByVersion(prior.versionId);
+      const newClauses = await uow.listClausesByVersion(next.versionId);
+      return compareContractVersions(
+        {
+          contractId: prior.contractId,
+          priorVersion: prior,
+          newVersion: next,
+          priorClauses,
+          newClauses,
+          submittedBy: actor,
+        },
+        uow,
+        actor
+      );
+    });
+  } catch (err) {
+    return toFailure(err);
+  }
+}
+
+export async function getAmendmentImpactResolver(payload: any): Promise<any> {
+  try {
+    return await runRead(async ({ uow, jira }) =>
+      getAmendmentImpact(payload.impactId, uow, {
+        getIssue: async (key: string) => {
+          const issue = await jira.getIssue(key);
+          return issue ? { key: issue.key, status: issue.status } : null;
+        },
+      })
+    );
+  } catch (err) {
+    return toFailure(err);
+  }
+}
+
+export async function createRemediationResolver(payload: any): Promise<any> {
+  const actor = payload.actor ?? "system";
+  try {
+    return await runMutation(payload.contractId, actor, async ({ uow, jira }) => {
+      const control = await uow.findControlAnywhere(payload.controlId);
+      if (!control) {
+        throw new Error(`Control ${payload.controlId} not found`);
+      }
+      return createRemediationIssue(
+        {
+          controlId: payload.controlId,
+          projectKey: payload.projectKey,
+          summary: payload.summary,
+          description: payload.description,
+          issueType: payload.issueType ?? "Task",
+          labels: payload.labels,
+          assigneeAccountId: payload.assigneeAccountId,
+        },
+        uow,
+        jira,
+        actor
+      );
+    });
+  } catch (err) {
+    return toFailure(err);
+  }
+}
+
+/** Evidence types are a closed set; anything else is a truthful error. */
+export function normaliseEvidenceType(value: unknown): EvidenceType {
+  if (value === undefined || value === null || value === "") return EvidenceType.DOCUMENT;
+  const candidate = String(value);
+  const allowed = Object.values(EvidenceType) as string[];
+  if (allowed.includes(candidate)) return candidate as EvidenceType;
+  throw new Error(`evidenceType must be one of ${allowed.join(", ")}; received "${candidate}"`);
+}
+
+export async function submitEvidenceResolver(payload: any): Promise<any> {
+  const actor = payload.submitter ?? "system";
+  try {
+    return await runMutation(payload.contractId, actor, async ({ uow }) => {
+      const control = await uow.findControlAnywhere(payload.controlId);
+      if (!control) {
+        throw new Error(`Control ${payload.controlId} not found`);
+      }
+      return submitControlEvidence(
+        {
+          controlId: payload.controlId,
+          evidenceReference: payload.evidenceReference,
+          evidenceType: normaliseEvidenceType(payload.evidenceType),
+          submitter: payload.submitter ?? "system",
+          contractVersion: payload.contractVersion,
+        },
+        uow,
+        actor
+      );
+    });
+  } catch (err) {
+    return toFailure(err);
+  }
+}
+
+export async function verifyEvidenceResolver(payload: any): Promise<any> {
+  const actor = payload.reviewer ?? "system";
+  try {
+    return await runMutation(payload.contractId, actor, async ({ uow }) => {
+      const evidence = await uow.findEvidenceAnywhere(payload.evidenceId);
+      if (!evidence) {
+        throw new Error(`Evidence ${payload.evidenceId} not found`);
+      }
+      return verifyControlEvidence(
+        {
+          evidenceId: payload.evidenceId,
+          reviewer: payload.reviewer ?? "system",
+          allowAutomatedHighRisk: payload.allowAutomatedHighRisk,
+        },
+        uow,
+        actor
+      );
+    });
+  } catch (err) {
+    return toFailure(err);
+  }
+}
+
+/**
+ * Control status.
+ *
+ * Three shapes, depending on what the caller supplies:
+ *
+ *   - `controlId`      -> one control's full status.
+ *   - `issueKey`       -> the control linked to that Jira issue (issue panel).
+ *   - neither          -> the whole Control Room (global and project pages).
+ */
+export async function getControlStatusResolver(payload: any): Promise<any> {
+  try {
+    if (!payload || (!payload.controlId && !payload.issueKey)) {
+      return await runRead(async ({ uow }) => getControlRoom(uow));
+    }
+
+    if (payload.controlId) {
+      return await runRead(async ({ uow, jira }) =>
+        getControlStatus(
+          { controlId: payload.controlId },
+          uow,
+          {
+            getIssue: async (key: string) => {
+              const issue = await jira.getIssue(key);
+              return issue ? { key: issue.key, status: issue.status } : null;
+            },
+          }
+        )
+      );
+    }
+
+    // Issue panel: find the control whose remediation work is this issue.
+    const issueKey = payload.issueKey;
+    const room = await runRead(async ({ uow }) => getControlRoom(uow));
+    const match = room.controls.find((c) => c.linkedJiraIssueIds.includes(issueKey));
+    if (!match) {
+      return {
+        control: null,
+        evidence: [],
+        verificationOutcome: undefined,
+        linkedJiraIssues: [],
+        amendmentImpacts: [],
+        message: `No Cordane control is linked to ${issueKey}.`,
+      };
+    }
+    return await runRead(async ({ uow, jira }) =>
+      getControlStatus(
+        { controlId: match.controlId },
+        uow,
+        {
+          getIssue: async (key: string) => {
+            const issue = await jira.getIssue(key);
+            return issue ? { key: issue.key, status: issue.status } : null;
+          },
+        }
+      )
+    );
+  } catch (err) {
+    return toFailure(err);
+  }
+}
+
+export async function generateAuditReceiptResolver(payload: any): Promise<any> {
+  try {
+    return await runRead(async ({ uow }) =>
+      generateAuditReceipt(payload.controlId, payload.evidenceId, uow)
+    );
+  } catch (err) {
+    return toFailure(err);
+  }
+}
+
+/** The audit trail for a contract. Read-only, eventually consistent. */
+export async function getAuditTrailResolver(payload: any): Promise<any> {
+  try {
+    return await runRead(async ({ uow }) => ({
+      contractId: payload.contractId,
+      entries: await uow.listAudit(payload.contractId),
+    }));
+  } catch (err) {
+    return toFailure(err);
+  }
+}
+
+export const resolvers = {
+  registerContractResolver,
+  extractControlsResolver,
+  reviewControlsResolver,
+  compareVersionsResolver,
+  getAmendmentImpactResolver,
+  createRemediationResolver,
+  submitEvidenceResolver,
+  verifyEvidenceResolver,
+  getControlStatusResolver,
+  generateAuditReceiptResolver,
+  getAuditTrailResolver,
+};
+
+export default resolvers;

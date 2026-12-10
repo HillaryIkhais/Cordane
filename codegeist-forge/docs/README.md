@@ -1,0 +1,222 @@
+# Cordane — Contract Control
+
+**The contract changed. Did the work?**
+
+Cordane turns contractual obligations into verifiable operational controls,
+detects when amendments invalidate existing work or evidence, and makes teams
+prove that their current processes satisfy the agreement.
+
+## The problem
+
+A Jira issue can say DONE while the organisation is still violating its
+contract:
+
+> A vendor agreement requires security incident notification within 48 hours.
+> Its Jira issue says the incident response process is complete. But the
+> attached runbook still allows 48 hours. A new amendment has changed the
+> requirement. Nobody reopened the task. The company believes it is compliant
+> when it is not.
+
+## Cordane's solution
+
+The missing operational control layer between:
+
+**What the contract legally requires → what the organisation must do → what
+Jira says was done → what the evidence actually proves → whether that evidence
+remains valid under the latest contract version.**
+
+Cordane detects the mismatch, identifies the exact clause, marks the affected
+proof as stale, scopes the remediation, and produces an audit receipt.
+
+## Architecture
+
+```
+┌─────────────────┐
+│  Contract Text  │  ← supplied by the caller (no PDF parser — see below)
+└─────────────────┘
+       ↓
+┌─────────────────┐
+│ Obligation Ext  │  ← Forge LLM (claude-sonnet-4-6) proposes
+└─────────────────┘
+       ↓
+┌─────────────────┐
+│  Grounding      │  ← deterministic: quote must be verbatim in the clause
+└─────────────────┘
+       ↓
+┌─────────────────┐
+│   Controls      │  ← clause-grounded, structured, auditable
+└─────────────────┘
+       ↓
+┌─────────────────┐
+│   Jira Issues   │  ← created / linked via the Forge Jira REST API
+└─────────────────┘
+       ↓
+┌─────────────────┐
+│   Evidence      │  ← attachments, Confluence pages, linked work
+└─────────────────┘
+       ↓
+┌─────────────────┐
+│  Verification   │  ← distinct from DONE status
+└─────────────────┘
+       ↓
+┌─────────────────┐
+│ Amendment Impact│  ← invalidates stale evidence, scopes remediation
+└─────────────────┘
+```
+
+Every arrow is one action in `src/actions/`. The UI and the Rovo actions call
+the **same** functions — there is no second implementation of the business
+logic anywhere in the repository.
+
+## Key features
+
+### Amendment impact that does not over-reach
+
+When a contract version changes, Cordane:
+
+1. Compares the two versions clause by clause.
+2. Classifies each **actually changed** clause. A clause whose text is
+   identical is not a change and is not treated as one.
+3. Reconsiders **only** the controls whose source clause changed.
+4. Marks incompatible proof as `STALE`, with a reason naming the cause.
+5. Leaves every other control's evidence and verdict untouched — and records
+   the untouched controls in `evaluatedControls`, each with the reason, so the
+   decision is visible rather than silent.
+6. Flags consequential changes as `humanDecisionRequired`.
+
+A deadline change is handled with a specific rule: prior proof was verified
+against the **old** deadline, so it cannot demonstrate the new one. That
+proof becomes stale. A control on a different clause is not affected.
+
+### Evidence, not task completion
+
+A Jira status of DONE is not proof of contractual fulfilment. The Jira status
+is never read on the decision path.
+
+Cordane verifies, in order:
+
+- The evidence reference exists.
+- The evidence belongs to this control.
+- The evidence was submitted against the control's current contract version.
+- The control is not superseded, stale or awaiting change review.
+- The control is not HIGH or CRITICAL risk without an explicit human
+  approval.
+- The control has acceptance criteria to verify against.
+
+The first failure is the reason. Every verdict carries a human-readable
+reason. Outcomes: `VERIFIED`, `REJECTED`, `INSUFFICIENT_EVIDENCE`, `STALE`,
+`REQUIRES_HUMAN_REVIEW`.
+
+### Storage that cannot tear
+
+Every logical action is one Forge Key-Value Store transaction. Either every
+record changes or none does. Concurrency is handled by an exclusive write
+lock, a monotonic revision claim, and a pre-commit re-read that refuses a
+stale write with `REVISION_CONFLICT`.
+
+See [`docs/STORAGE_AUDIT.md`](./STORAGE_AUDIT.md) for the full audit — eighteen
+defects found and fixed, including a key format that Forge would have
+rejected on every single write.
+
+## Repository layout
+
+```
+codegeist-forge/
+├── manifest.yml          Forge manifest: scopes, llm module, UI, Rovo
+├── src/
+│   ├── actions/          THE shared action layer (10 actions)
+│   ├── kvs/              Storage: backend abstraction + transactional store
+│   ├── llm.ts            Forge LLMs client with truthful failure
+│   ├── jira.ts           Jira REST client + in-memory fake
+│   ├── index.ts          @forge/resolver registration for Custom UI
+│   ├── resolvers.ts      Shared plain FaaS + action-layer entry points
+│   └── types.ts          The data model
+├── tests/
+│   ├── atomicity.test.ts Storage atomicity, concurrency, platform limits
+│   ├── jira.test.ts      Jira transport tests
+│   └── scenario.test.ts  The full end-to-end journey
+├── frontend/             Custom UI (React + Vite)
+└── docs/
+    ├── JUDGES.md         60-second verification + honesty table
+    ├── STORAGE_AUDIT.md  The storage audit
+    └── README.md         This file
+```
+
+## Running it
+
+```bash
+cd codegeist-forge
+
+npm install
+npm run typecheck    # passes clean
+npm test             # 35 tests, all passing
+
+cd frontend
+npm install
+npm run build        # builds to frontend/dist, which is what the manifest serves
+```
+
+### Deploying to Jira
+
+```bash
+cd codegeist-forge
+
+forge register       # injects your real `app.id` ARI into manifest.yml
+forge deploy         # requires the Forge CLI and a Jira Cloud site
+forge install        # or `forge install --upgrade` for an existing install
+```
+
+This manifest was validated offline against Atlassian's own
+`@forge/manifest` schema (13.9.1, shipped with `@forge/cli` 16.0.0) — schema
+shape, module/function/resource references, resource paths, handler files,
+key lengths, Rovo action references and scope names. `forge register`,
+`forge deploy`, `forge install`, `forge lint` inside an authenticated
+account, `forge tunnel`, the KVS emulator, live Jira, and live LLM calls
+were **not** run here: no Atlassian credentials or site are available.
+
+**Manifest shape verified against the schema:**
+
+- `app.id` + `app.runtime.name` (`nodejs24.x`); the placeholder
+  `app.id` in this repo is replaced by `forge register`.
+- `modules.function` entries (`key` ≤ 23 chars; `handler: file.function`
+  relative to `src/`), `modules.llm`, `modules.action`, `rovo:agent`,
+  `rovo:mcp`, `jira:issuePanel`, `jira:globalPage`, `jira:projectPage`.
+- `modules.X.resolver.function` → `@forge/resolver`, with
+  `modules.X.resource` → `frontend/dist`. (`modules.X.function` is not the
+  Custom UI invoke path.)
+- `modules.action` uses `actionVerb` + `inputs`, **not** `input` / `output`.
+- `rovo:agent.prompt`, **not** `systemPrompt`. `actions` are action keys.
+- `rovo:mcp.tools` is a list of action key strings.
+
+**Permissions:** `storage:app`, `read:jira-work`, `write:jira-work`,
+`read:jira-user`. Jira REST uses `@forge/api` `requestJira` (`route`-safe
+URLs, `asApp()`); no `api: true`, no `asap`, no `api.atlassian.com` egress
+entry is needed. No external `fetch`. Search uses
+`GET /rest/api/3/search/jql` (the removed `/rest/api/3/search` is not used);
+issue creation uses `POST /rest/api/3/issue` with Atlassian Document Format.
+
+## What is not built
+
+Stated plainly, because a judge should not have to discover it:
+
+- **No PDF text extraction.** The action layer takes `extractedText` from the
+  caller. There is no PDF parser in this app.
+- **No signed PDF receipt.** The audit receipt is a recomputed JSON view of
+  the committed records.
+- **No contract upload UI.** Registration happens through the action layer.
+- **No approve/reject action for amendments.** `humanDecisionRequired` is
+  recorded and surfaced; the workflow to decide is not built.
+- **Not published to the Marketplace and not installed on a live site.** The
+  KVS emulator was never run against this code, so the tests use an in-memory
+  backend that models the documented KVS semantics rather than a live KVS.
+
+## Judges' quick start
+
+```bash
+cd codegeist-forge
+npm install && npm test
+```
+
+Then read [`docs/JUDGES.md`](./JUDGES.md), which maps every claim to the test
+that proves it — and lists, in the same document, everything that is *not*
+built.
