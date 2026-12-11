@@ -163,6 +163,39 @@ describe("verifier output schema + contradiction validation", () => {
     assert.equal(rejectedContradiction.classification, ChangeClassification.MODIFIES_REQUIREMENT);
   });
 
+  test("facts consistency: no contradiction between materialChange and facts", () => {
+    // materialChange=false requires facts=[]; materialChange=true requires
+    // at least one meaningful supporting fact.
+    const contradictoryNoMaterial = {
+      ...completeNoMaterial,
+      facts: ["deadline"],
+      reason: "The contractual deadline changed.",
+    };
+    const rejectedContradiction = validateVerifierOutput(contradictoryNoMaterial);
+    assert.equal(rejectedContradiction.materialChange, true);
+    assert.equal(rejectedContradiction.classification, ChangeClassification.MODIFIES_REQUIREMENT);
+    assert.match(rejectedContradiction.reason, /contradict|facts/i);
+
+    const contradictoryMaterial = {
+      ...completeNoMaterial,
+      materialChange: true,
+      classification: ChangeClassification.CHANGES_DEADLINE_OR_TRIGGER,
+      facts: [],
+      reason: "The contractual deadline changed.",
+    };
+    const rejectedMissingSupport = validateVerifierOutput(contradictoryMaterial);
+    assert.equal(rejectedMissingSupport.materialChange, true);
+    assert.equal(rejectedMissingSupport.classification, ChangeClassification.MODIFIES_REQUIREMENT);
+    assert.match(rejectedMissingSupport.reason, /facts/i);
+
+    const rejectedBlankSupport = validateVerifierOutput({ ...contradictoryMaterial, facts: ["" , "   "] });
+    assert.equal(rejectedBlankSupport.materialChange, true);
+
+    const completeMaterial = validateVerifierOutput({ ...contradictoryMaterial, facts: ["deadline changed from 48 to 24 hours"] });
+    assert.equal(completeMaterial.materialChange, true);
+    assert.deepEqual(completeMaterial.facts, ["deadline changed from 48 to 24 hours"]);
+  });
+
   test("malformed JSON object shapes rejected, not treated as verifier failure-open", () => {
     for (const malformed of [null, [], "{}", { materialChange: false }, { ...completeNoMaterial, facts: [1] }, { ...completeNoMaterial, reason: "" }, { ...completeNoMaterial, classification: "nonsense" }, { ...completeNoMaterial, materialChange: "false" }, { ...completeNoMaterial, uncertain: "no" }]) {
       const result = validateVerifierOutput(malformed as any);

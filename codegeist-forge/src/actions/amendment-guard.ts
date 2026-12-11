@@ -238,6 +238,16 @@ export function validateVerifierOutput(data: unknown, context = "verifier"): Mat
   if (materialChange && classification !== null && !MATERIAL_VERIFIER_CLASSIFICATIONS.has(classification)) {
     return verifierFailure(`${context}: materialChange=true cannot carry ${classification}.`);
   }
+
+  /* `facts` must agree with `materialChange`, not merely have valid types. */
+  const meaningfulFacts = (data.facts as string[]).map((f) => f.trim()).filter((f) => f.length > 0);
+  if (materialChange && meaningfulFacts.length === 0) {
+    return verifierFailure(`${context}: materialChange=true requires meaningful supporting facts.`);
+  }
+  if (!materialChange && data.facts.length > 0) {
+    return verifierFailure(`${context}: materialChange=false contradicts facts listing contractual changes.`);
+  }
+
   if (!materialChange && uncertain) return verifierFailure(`${context}: uncertain cannot be accepted as no-material-effect.`);
   if (!materialChange && classification !== null && classification !== ChangeClassification.NO_MATERIAL_EFFECT) {
     return verifierFailure(`${context}: materialChange=false cannot carry material classification ${classification}.`);
@@ -249,7 +259,7 @@ export function validateVerifierOutput(data: unknown, context = "verifier"): Mat
   return {
     materialChange,
     classification: classification ?? undefined,
-    facts: data.facts.map((f) => String(f)),
+    facts: meaningfulFacts,
     reason: data.reason.trim(),
     uncertain,
   };

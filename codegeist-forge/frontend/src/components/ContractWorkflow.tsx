@@ -67,6 +67,11 @@ function readSampleCheckpoint(): SampleCheckpoint | null {
   }
 }
 
+/** Start fresh ONLY when there is no checkpoint or the prior run fully completed. */
+export function shouldStartNewSampleRun(checkpoint: SampleCheckpoint | null): boolean {
+  return checkpoint === null || checkpoint.receipt !== undefined;
+}
+
 function writeSampleCheckpoint(checkpoint: SampleCheckpoint | null): void {
   try {
     if (typeof window === "undefined") return;
@@ -241,8 +246,12 @@ export function ContractWorkflow({ onChanged }: { onChanged: () => Promise<void>
 
       // Resume a checkpoint when possible. A pause for authenticated human
       // approval must NOT create a new contract, new baseline or new evidence.
-      let checkpoint: SampleCheckpoint | null = sampleCheckpoint;
-      if (!checkpoint || checkpoint.amendmentRegistered) {
+      let checkpoint: SampleCheckpoint;
+      // INCOMPLETE checkpoints always resume. Only an actually completed run
+      // (final receipt checkpoint saved) can start a separate sample run.
+      // `amendmentRegistered`, `jiraRemediationCompleted`, human pauses, and
+      // verification pauses must not reset the contract.
+      if (shouldStartNewSampleRun(sampleCheckpoint)) {
         const runId = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
         checkpoint = {
           runId,
@@ -256,10 +265,12 @@ export function ContractWorkflow({ onChanged }: { onChanged: () => Promise<void>
         };
         setSampleCheckpoint(checkpoint);
         writeSampleCheckpoint(checkpoint);
+      } else {
+        checkpoint = sampleCheckpoint!; // incomplete runs always resume, never reset
       }
 
       const saveCheckpoint = (patch: Partial<SampleCheckpoint>) => {
-        checkpoint = { ...(checkpoint as SampleCheckpoint), ...patch };
+        checkpoint = { ...checkpoint, ...patch };
         setSampleCheckpoint(checkpoint);
         writeSampleCheckpoint(checkpoint); // persistent resume, not only React state
       };
@@ -424,7 +435,7 @@ export function ContractWorkflow({ onChanged }: { onChanged: () => Promise<void>
 
       /* -------------------- post-amendment evidence checkpoint -------------------- */
       if (!checkpoint.postEvidenceVerified) {
-        let postEvidenceId = checkpoint.postEvidenceId;
+        let postEvidenceId = checkpoint!.postEvidenceId;
         if (!postEvidenceId) {
           const post = await run<{ evidenceId: string }>(ACTIONS.SUBMIT_EVIDENCE, {
             contractId: cid, controlId: incidentControlId, evidenceReference: "sample-updated-24h-runbook", evidenceType: "document",
@@ -451,9 +462,9 @@ export function ContractWorkflow({ onChanged }: { onChanged: () => Promise<void>
       }
 
       /* -------------------- audit receipt checkpoint -------------------- */
-      let receipt: Record<string, unknown> | undefined = checkpoint.receipt;
+      let receipt: Record<string, unknown> | undefined = checkpoint!.receipt;
       if (!receipt) {
-        const receiptEvidenceId = checkpoint.postEvidenceId;
+        const receiptEvidenceId = checkpoint!.postEvidenceId;
         if (!receiptEvidenceId) throw new Error("Receipt checkpoint reached without verified post-amendment evidence id");
         receipt = await run<Record<string, unknown>>(ACTIONS.GENERATE_AUDIT_RECEIPT, { controlId: incidentControlId, evidenceId: receiptEvidenceId });
         saveCheckpoint({ receipt });
