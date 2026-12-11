@@ -191,13 +191,17 @@ describe("verifier output schema + contradiction validation", () => {
     const rejectedBlankSupport = validateVerifierOutput({ ...contradictoryMaterial, facts: ["" , "   "] });
     assert.equal(rejectedBlankSupport.materialChange, true);
 
+    const rejectedMixedBlankSupport = validateVerifierOutput({ ...contradictoryMaterial, facts: ["deadline changed", " "] });
+    assert.equal(rejectedMixedBlankSupport.materialChange, true);
+    assert.equal(rejectedMixedBlankSupport.classification, ChangeClassification.MODIFIES_REQUIREMENT);
+
     const completeMaterial = validateVerifierOutput({ ...contradictoryMaterial, facts: ["deadline changed from 48 to 24 hours"] });
     assert.equal(completeMaterial.materialChange, true);
     assert.deepEqual(completeMaterial.facts, ["deadline changed from 48 to 24 hours"]);
   });
 
   test("malformed JSON object shapes rejected, not treated as verifier failure-open", () => {
-    for (const malformed of [null, [], "{}", { materialChange: false }, { ...completeNoMaterial, facts: [1] }, { ...completeNoMaterial, reason: "" }, { ...completeNoMaterial, classification: "nonsense" }, { ...completeNoMaterial, materialChange: "false" }, { ...completeNoMaterial, uncertain: "no" }]) {
+    for (const malformed of [null, [], "{}", { materialChange: false }, { ...completeNoMaterial, facts: [1] }, { ...completeNoMaterial, reason: "" }, { ...completeNoMaterial, classification: "nonsense" }, { ...completeNoMaterial, materialChange: "false" }, { ...completeNoMaterial, uncertain: "no" }, { ...completeNoMaterial, uncertain: undefined }]) {
       const result = validateVerifierOutput(malformed as any);
       assert.equal(result.materialChange, true, JSON.stringify(malformed));
       assert.equal(result.classification, ChangeClassification.MODIFIES_REQUIREMENT);

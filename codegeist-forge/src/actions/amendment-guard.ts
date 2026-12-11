@@ -203,16 +203,19 @@ export function validateVerifierOutput(data: unknown, context = "verifier"): Mat
   if (typeof data.materialChange !== "boolean") {
     return verifierFailure(`${context}: required boolean field materialChange is missing or invalid.`);
   }
-  if (data.uncertain !== undefined && typeof data.uncertain !== "boolean") {
-    return verifierFailure(`${context}: uncertain must be boolean when present.`);
+  if (typeof data.uncertain !== "boolean") {
+    return verifierFailure(`${context}: required boolean field uncertain is missing or invalid.`);
   }
-  const uncertain = data.uncertain === true;
+  const uncertain = data.uncertain;
 
   if (typeof data.reason !== "string" || data.reason.trim().length === 0) {
     return verifierFailure(`${context}: required non-empty reason is missing.`);
   }
   if (!Array.isArray(data.facts) || !data.facts.every((f) => typeof f === "string")) {
     return verifierFailure(`${context}: required string[] facts is missing or invalid.`);
+  }
+  if ((data.facts as string[]).some((f) => f.trim().length === 0)) {
+    return verifierFailure(`${context}: facts entries must be meaningful non-empty strings, not blank placeholders.`);
   }
   if (!("classification" in data)) return verifierFailure(`${context}: required classification field is missing.`);
 
