@@ -28,14 +28,14 @@ export type { ExtractControlsOptions, ObligationProposal } from "./extract-actio
 export { reviewControls } from "./review-actions";
 export type { ReviewControlInput } from "./review-actions";
 
-export { compareContractVersions, getAmendmentImpact, classifyChange } from "./version-actions";
-export type { CompareVersionsInput } from "./version-actions";
+export { compareContractVersions, getAmendmentImpact, classifyChange, recordAmendmentDecision } from "./version-actions";
+export type { CompareVersionsInput, AmendmentDecisionInput } from "./version-actions";
 
 export { createRemediationIssue, buildSummary } from "./jira-actions";
 export type { CreateRemediationIssueInput, RemediationJira } from "./jira-actions";
 
-export { submitControlEvidence, verifyControlEvidence, findControl, findEvidence } from "./evidence-actions";
-export type { SubmitEvidenceInput, VerifyEvidenceInput } from "./evidence-actions";
+export { submitControlEvidence, verifyControlEvidence, approveControlVerification, findControl, findEvidence } from "./evidence-actions";
+export type { SubmitEvidenceInput, VerifyEvidenceInput, ApproveVerificationInput, VerifyEvidenceOptions, EvidenceAssessor } from "./evidence-actions";
 
 export { getControlStatus, getControlRoom, generateAuditReceipt } from "./status-actions";
 export type { GetControlStatusInput, StatusJira, ControlRoomResult } from "./status-actions";

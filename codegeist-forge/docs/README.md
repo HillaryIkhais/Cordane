@@ -99,9 +99,24 @@ Cordane verifies, in order:
 - The evidence belongs to this control.
 - The evidence was submitted against the control's current contract version.
 - The control is not superseded, stale or awaiting change review.
-- The control is not HIGH or CRITICAL risk without an explicit human
-  approval.
+- **Readable evidence content was submitted** (a bare reference cannot prove
+  fulfilment; pasted `.txt` / `.md` evidence is supported; unreadable or
+  unsupported content cannot verify).
+- The content hash matches what was stored; nothing was truncated.
 - The control has acceptance criteria to verify against.
+- **Every mandatory criterion has adequate support**, each `SUPPORTED`
+  result carrying a verbatim excerpt that occurs in the evidence; model
+  proposals are re-validated. Evidence saying 48 hours does not support a
+  24-hour requirement. Ambiguity requires human review. LLM failure returns
+  `REQUIRES_HUMAN_REVIEW`, never `VERIFIED`.
+- Consequential amendments require an explicitly recorded authenticated
+  human amendment decision when `humanDecisionRequired` is true.
+- HIGH or CRITICAL controls require a recorded, authenticated human
+  approval event for **this** evidence and version. A caller-supplied boolean
+  cannot bypass it; reviewer / approval identity is taken from server-side
+  Forge invocation context. The agent cannot approve on a human's behalf.
+- Evidence content is stored verbatim; oversized input is rejected, never
+  silently truncated.
 
 The first failure is the reason. Every verdict carries a human-readable
 reason. Outcomes: `VERIFIED`, `REJECTED`, `INSUFFICIENT_EVIDENCE`, `STALE`,
@@ -149,7 +164,7 @@ cd codegeist-forge
 
 npm install
 npm run typecheck    # passes clean
-npm test             # 35 tests, all passing
+npm test             # 57 tests, all passing
 
 cd frontend
 npm install
@@ -204,8 +219,14 @@ Stated plainly, because a judge should not have to discover it:
 - **No signed PDF receipt.** The audit receipt is a recomputed JSON view of
   the committed records.
 - **No contract upload UI.** Registration happens through the action layer.
-- **No approve/reject action for amendments.** `humanDecisionRequired` is
-  recorded and surfaced; the workflow to decide is not built.
+- **No PDF-only extraction.** Contract intake and evidence accept readable
+  `.txt` / `.md`; PDF is not claimed unless reliably extracted (it is not
+  here). Registration takes `extractedText`.
+- Human amendment decisions: authenticated approve / reject (with reason) /
+  pending on `humanDecisionRequired` amendments; no bulk revert of history.
+- No content retrieval from Confluence / Jira attachments / external links:
+  actual evidence content must be pasted or uploaded; a reference alone
+  cannot verify.
 - **Not published to the Marketplace and not installed on a live site.** The
   KVS emulator was never run against this code, so the tests use an in-memory
   backend that models the documented KVS semantics rather than a live KVS.

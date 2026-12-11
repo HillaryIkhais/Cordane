@@ -34,6 +34,7 @@ import { MemoryJira } from "../src/jira";
 import {
   ChangeClassification,
   ControlStatus,
+  CriterionAssessment,
   EvidenceValidity,
   EvidenceType,
   RiskLevel,
@@ -93,6 +94,17 @@ async function classifyDeadlineChange(oldText: string, newText: string) {
   }
   if (oldText === newText) return ChangeClassification.NO_MATERIAL_EFFECT;
   return ChangeClassification.MODIFIES_REQUIREMENT;
+}
+
+/** Deterministic criterion assessor: each criterion is supported verbatim. */
+function supportedAssessor() {
+  return async ({ criteria }: { criteria: string[] }) =>
+    criteria.map((criterion) => ({
+      criterion,
+      assessment: CriterionAssessment.SUPPORTED,
+      supportingExcerpt: criterion,
+      explanation: "The evidence contains support for this criterion.",
+    }));
 }
 
 interface Scenario {
@@ -229,6 +241,8 @@ async function buildScenario(): Promise<Scenario> {
       evidenceType: EvidenceType.ISSUE_ATTACHMENT,
       submitter: "sec-ops",
       contractVersion: "v1",
+      evidenceContent: incidentControl.acceptanceCriteria.join("\n"),
+      contentType: "text/plain",
     },
     evidenceUow,
     "sec-ops"
@@ -240,6 +254,8 @@ async function buildScenario(): Promise<Scenario> {
       evidenceType: EvidenceType.CONFLUENCE_PAGE,
       submitter: "compliance",
       contractVersion: "v1",
+      evidenceContent: auditControl.acceptanceCriteria.join("\n"),
+      contentType: "text/markdown",
     },
     evidenceUow,
     "compliance"
@@ -252,12 +268,14 @@ async function buildScenario(): Promise<Scenario> {
   const incidentVerify = await verifyControlEvidence(
     { evidenceId: incidentSubmission.evidenceId, reviewer: "alice" },
     verifyUow,
-    "alice"
+    "alice",
+    { assess: supportedAssessor() }
   );
   const auditVerify = await verifyControlEvidence(
-    { evidenceId: auditSubmission.evidenceId, reviewer: "alice", allowAutomatedHighRisk: true },
+    { evidenceId: auditSubmission.evidenceId, reviewer: "alice" },
     verifyUow,
-    "alice"
+    "alice",
+    { assess: supportedAssessor() }
   );
   await verifyUow.commit();
 
@@ -677,7 +695,7 @@ describe("end-to-end: verification cannot be bypassed", () => {
 
     const verifyUow = store.begin();
     const result = await verifyControlEvidence(
-      { evidenceId: "EVID-old", reviewer: "alice", allowAutomatedHighRisk: true },
+      { evidenceId: "EVID-old", reviewer: "alice" },
       verifyUow,
       "alice"
     );

@@ -33,6 +33,9 @@ import {
 import { amendmentId, now } from "../id";
 import type { UnitOfWork } from "../kvs/store";
 import { auditEntry } from "../kvs/store";
+import { CordaneStore } from "../kvs/store";
+import { MemoryBackend } from "../kvs/backend";
+import { extractControls } from "./extract-actions";
 import { llm } from "../llm";
 
 export interface CompareVersionsInput {
@@ -52,6 +55,80 @@ export interface CompareVersionsInput {
    * MODIFIES_REQUIREMENT rather than silently assuming "no material effect".
    */
   classify?: (oldText: string, newText: string) => Promise<ChangeClassification>;
+  /**
+   * Recompile an impacted control's obligation from the amended clause.
+   * Production uses grounded Forge-LLM extraction; tests can inject a
+   * deterministic result. `undefined` means recompilation failed conservatively
+   * (human review), never that there is no material effect.
+   */
+  reExtract?: (ctrl: Control, newClause: Clause, newVersion: ContractVersion) => Promise<Partial<Control> | undefined>;
+}
+
+async function reExtractControl(
+  ctrl: Control,
+  newClause: Clause,
+  newVersion: ContractVersion
+): Promise<Partial<Control> | undefined> {
+  try {
+    const scratch = new CordaneStore(new MemoryBackend()).begin();
+    const extraction = await extractControls(newVersion, [newClause], scratch, "amendment-reextraction");
+    const match =
+      extraction.controls.find((c) => c.sourceClause === newClause.clauseId) ??
+      extraction.controls.find((c) => c.clauseIdentifier === newClause.clauseIdentifier) ??
+      extraction.controls[0];
+    if (!match) return undefined;
+
+    // Only fields that the amended clause can legitimately change. Identity,
+    // history, Jira links, ownership overrides and review status are preserved.
+    return {
+      sourceQuote: match.sourceQuote,
+      obligationType: match.obligationType,
+      responsibleParty: match.responsibleParty,
+      requiredAction: match.requiredAction,
+      triggerOrCondition: match.triggerOrCondition,
+      deadline: match.deadline,
+      requiredEvidence: match.requiredEvidence,
+      acceptanceCriteria: match.acceptanceCriteria,
+      consequenceOfNonFulfilment: match.consequenceOfNonFulfilment,
+      riskLevel: match.riskLevel,
+      riskReason: match.riskReason,
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+function applyRecompiled(
+  ctrl: Control,
+  recompiled: Partial<Control> | undefined,
+  newClause: Clause,
+  newVersion: ContractVersion
+): boolean {
+  // Always move the control onto the amended version's source clause; the
+  // contractual obligation fields are replaced only when re-extraction
+  // produced a grounded match. Failure to re-extract keeps old text BUT
+  // leaves status CHANGE_REVIEW_REQUIRED; it never claims NO_MATERIAL_EFFECT.
+  ctrl.sourceVersion = newVersion.version;
+  ctrl.sourceClause = newClause.clauseId;
+  ctrl.clauseIdentifier = newClause.clauseIdentifier ?? ctrl.clauseIdentifier;
+  if (!recompiled) return false;
+
+  const assign = (key: keyof Control, value: unknown) => {
+    if (value !== undefined) (ctrl[key] as any) = value;
+  };
+
+  assign("sourceQuote", recompiled.sourceQuote);
+  assign("obligationType", recompiled.obligationType);
+  assign("responsibleParty", recompiled.responsibleParty);
+  assign("requiredAction", recompiled.requiredAction);
+  assign("triggerOrCondition", recompiled.triggerOrCondition);
+  assign("deadline", recompiled.deadline);
+  assign("requiredEvidence", recompiled.requiredEvidence);
+  assign("acceptanceCriteria", recompiled.acceptanceCriteria);
+  assign("consequenceOfNonFulfilment", recompiled.consequenceOfNonFulfilment);
+  assign("riskLevel", recompiled.riskLevel);
+  assign("riskReason", recompiled.riskReason);
+  return true;
 }
 
 /**
@@ -149,6 +226,29 @@ export async function compareContractVersions(
 
     for (const ctrl of impacted) {
       const ctrlEvidence = evidence.filter((e) => e.controlId === ctrl.controlId);
+
+      /* Recompile the contractual obligation itself from the amended clause. */
+      const recompileKinds = new Set<string>([
+        ChangeClassification.MODIFIES_REQUIREMENT,
+        ChangeClassification.CHANGES_DEADLINE_OR_TRIGGER,
+        ChangeClassification.CHANGES_EXCEPTION_OR_CONDITION,
+        ChangeClassification.CHANGES_EVIDENCE_STANDARD,
+      ]);
+      if (recompileKinds.has(change.classification)) {
+        const matchingNewClause =
+          newClauses.find((c) => (c.clauseIdentifier ?? c.clauseId) === clauseIdentifier) ??
+          newClauses.find((c) => c.clauseId === change.clauseId);
+        if (matchingNewClause) {
+          const reExtract = input.reExtract ?? reExtractControl;
+          let recompiled: Partial<Control> | undefined;
+          try {
+            recompiled = await reExtract(ctrl, matchingNewClause, newVersion);
+          } catch {
+            recompiled = undefined; // conservative human review, not no-effect
+          }
+          applyRecompiled(ctrl, recompiled, matchingNewClause, newVersion);
+        }
+      }
 
       switch (change.classification) {
         case ChangeClassification.NO_MATERIAL_EFFECT: {
@@ -343,6 +443,61 @@ export async function compareContractVersions(
  * The impact record is read from the committed aggregate, so what is shown is
  * exactly what was written — never a recomputed guess.
  */
+
+/* ------------------------------------------------------------------ */
+/* Human amendment decisions                                           */
+/* ------------------------------------------------------------------ */
+
+export interface AmendmentDecisionInput {
+  impactId: string;
+  decision: "APPROVED" | "REJECTED" | "PENDING";
+  reason?: string;
+}
+
+/**
+ * Record an explicitly authenticated human decision on an amendment's
+ * consequential impact. `actor` must come from server-side authenticated
+ * invocation context. A rejection or reopening records history; prior stale
+ * invalidations and prior receipts are not silently erased.
+ */
+export async function recordAmendmentDecision(
+  input: AmendmentDecisionInput,
+  uow: UnitOfWork,
+  actor: string
+): Promise<{ impactId: string; humanDecision: "APPROVED" | "REJECTED" | "PENDING"; decidedBy: string }> {
+  if (!actor || actor === "system" || actor.trim().length === 0) {
+    throw new Error("An authenticated human identity is required to decide an amendment");
+  }
+  if (input.decision === "REJECTED" && !(input.reason && input.reason.trim().length > 0)) {
+    throw new Error("A reason is required when rejecting an amendment impact");
+  }
+
+  const impact = await uow.findImpactAnywhere(input.impactId);
+  if (!impact) throw new Error(`Amendment impact ${input.impactId} not found`);
+
+  const timestamp = now();
+  impact.humanDecision = input.decision;
+  impact.humanDecisionBy = actor;
+  impact.humanDecisionAt = timestamp;
+  impact.humanDecisionReason = input.reason?.trim() || undefined;
+  await uow.appendImpact(impact.contractId, impact);
+
+  uow.addContractAudit(
+    impact.contractId,
+    auditEntry("amendment_decision", actor, "amendment", impact.impactId, {
+      decision: input.decision,
+      reason: input.reason?.trim() || undefined,
+      affectedControls: impact.affectedControls,
+      staleEvidence: impact.staleEvidence,
+      decidedBy: actor,
+      decidedAt: timestamp,
+    }, timestamp)
+  );
+
+  return { impactId: impact.impactId, humanDecision: impact.humanDecision, decidedBy: actor };
+}
+
+
 export async function getAmendmentImpact(
   impactId: string,
   uow: UnitOfWork,

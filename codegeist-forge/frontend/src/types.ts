@@ -55,6 +55,29 @@ export interface Control {
   amendmentImpactId?: string;
 }
 
+export type CriterionAssessment =
+  | "SUPPORTED"
+  | "NOT_SUPPORTED"
+  | "AMBIGUOUS"
+  | "NOT_ASSESSED";
+
+export interface CriterionVerification {
+  criterion: string;
+  assessment: CriterionAssessment;
+  supportingExcerpt?: string;
+  explanation: string;
+  excerptRejected?: boolean;
+}
+
+export interface HumanApproval {
+  approvedBy: string;
+  approvedAt: string;
+  decision: "APPROVED";
+  contractVersion: string;
+  evidenceContentHash: string;
+  approvalScope: string;
+}
+
 export interface Evidence {
   evidenceId: string;
   controlId: string;
@@ -68,6 +91,12 @@ export interface Evidence {
   reviewer?: string;
   reviewedAt?: string;
   historicalValidity: EvidenceValidity;
+  evidenceContent?: string;
+  contentType?: string;
+  contentHash?: string;
+  contentExtractionState?: "COMPLETED" | "UNAVAILABLE" | "UNSUPPORTED" | "FAILED";
+  criterionAssessments?: CriterionVerification[];
+  humanApproval?: HumanApproval;
   invalidationReason?: string;
   invalidatedByImpactId?: string;
 }
@@ -92,6 +121,9 @@ export interface AmendmentImpact {
   requiredRemediation: string[];
   humanDecisionRequired: boolean;
   humanDecision?: "APPROVED" | "REJECTED" | "PENDING";
+  humanDecisionBy?: string;
+  humanDecisionAt?: string;
+  humanDecisionReason?: string;
   auditTimestamp: string;
 }
 

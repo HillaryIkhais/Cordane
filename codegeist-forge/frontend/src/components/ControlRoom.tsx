@@ -5,9 +5,10 @@ interface Props {
   impacts: AmendmentImpact[];
   evidence: Evidence[];
   onSelectControl: (c: Control) => void;
+  onViewImpacts?: () => void;
 }
 
-export function ControlRoom({ controls, impacts, evidence, onSelectControl }: Props) {
+export function ControlRoom({ controls, impacts, evidence, onSelectControl, onViewImpacts }: Props) {
   const staleControls = controls.filter(
     (c) => c.status === "STALE" || c.status === "CHANGE_REVIEW_REQUIRED"
   );
@@ -100,7 +101,7 @@ export function ControlRoom({ controls, impacts, evidence, onSelectControl }: Pr
       <div>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
           <div className="section-title">Recent Amendment Impacts</div>
-          <button className="btn small" onClick={() => {}}>View all</button>
+          <button className="btn small" onClick={() => onViewImpacts?.()}>View all</button>
         </div>
         {impacts.length > 0 ? (
           <table>
@@ -115,7 +116,7 @@ export function ControlRoom({ controls, impacts, evidence, onSelectControl }: Pr
                   <td>{i.affectedControls.length}</td>
                   <td>{i.staleEvidence.length}</td>
                   <td>{i.humanDecisionRequired ? <span className="badge badge-change">Pending</span> : <span className="badge badge-verified">Decided</span>}</td>
-                  <td><button className="btn small">Inspect</button></td>
+                  <td><button className="btn small" onClick={() => onViewImpacts?.()}>Inspect</button></td>
                 </tr>
               ))}
             </tbody>

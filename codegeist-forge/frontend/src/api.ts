@@ -51,6 +51,8 @@ export const ACTIONS = {
   CREATE_REMEDIATION: "createRemediationResolver",
   SUBMIT_EVIDENCE: "submitEvidenceResolver",
   VERIFY_EVIDENCE: "verifyEvidenceResolver",
+  APPROVE_VERIFICATION: "approveVerificationResolver",
+  AMENDMENT_DECISION: "amendmentDecisionResolver",
   GET_CONTROL_STATUS: "getControlStatusResolver",
   GENERATE_AUDIT_RECEIPT: "generateAuditReceiptResolver",
 } as const;

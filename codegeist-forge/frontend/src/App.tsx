@@ -6,6 +6,7 @@ import { ControlRoom } from "./components/ControlRoom";
 import { ContractDetail } from "./components/ContractDetail";
 import { ControlDetail } from "./components/ControlDetail";
 import { AmendmentImpactView } from "./components/AmendmentImpactView";
+import { ContractWorkflow } from "./components/ContractWorkflow";
 
 type View = "control-room" | "contract-detail" | "control-detail" | "amendment-impact";
 
@@ -111,10 +112,14 @@ export default function App() {
             impacts={impacts}
             evidence={evidence}
             onSelectControl={openControl}
+            onViewImpacts={() => setView("amendment-impact")}
           />
         )}
         {view === "contract-detail" && (
-          <ContractDetail contracts={contracts} controls={controls} />
+          <>
+            <ContractWorkflow onChanged={load} />
+            <ContractDetail contracts={contracts} controls={controls} />
+          </>
         )}
         {view === "control-detail" && selected && (
           <ControlDetail control={selected} evidence={evidence} />

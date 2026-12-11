@@ -210,12 +210,6 @@ modules:
           type: string
           required: true
           description: The complete contract text, already extracted. Required.
-        createdBy:
-          title: Registered by
-          type: string
-          required: true
-          description: The account or person registering this version.
-
     - key: rovo-extract-controls
       name: Extract Cordane controls
       function: extract-controls
@@ -235,12 +229,6 @@ modules:
           type: string
           required: true
           description: The contract version to extract controls from. Required.
-        createdBy:
-          title: Requested by
-          type: string
-          required: false
-          description: The account requesting extraction.
-
     - key: rovo-review-controls
       name: Review Cordane controls
       function: review-controls
@@ -264,12 +252,6 @@ modules:
             FINANCE, RISK or OPERATIONS), claim, sourceReference,
             unresolvedQuestions (string[]), confidence (HIGH/MEDIUM/LOW);
             optional concern, proposedAction.
-        reviewer:
-          title: Reviewer
-          type: string
-          required: true
-          description: The human reviewer account ID or name.
-
     - key: rovo-compare-versions
       name: Compare Cordane contract versions
       function: compare-versions
@@ -384,26 +366,33 @@ modules:
           description: >
             One of document, issue_attachment, confluence_page,
             linked_work_item. Defaults to document.
-        submitter:
-          title: Submitter
+        evidenceContent:
+          title: Evidence content
           type: string
-          required: true
-          description: Who submitted the evidence. Required.
+          required: false
+          description: >
+            Actual readable evidence text. Without it, verification cannot
+            pass. Content is stored verbatim and must not exceed 65536 bytes;
+            it is never truncated. Reference-only evidence cannot verify.
+        contentType:
+          title: Content type
+          type: string
+          required: false
+          description: Source content type, e.g. text/plain or text/markdown.
         contractVersion:
           title: Contract version
           type: string
           required: true
-          description: The contract version id the evidence addresses. Required.
+          description: The contract version label the evidence addresses. Required.
 
     - key: rovo-verify-evidence
       name: Verify Cordane evidence
       function: verify-evidence
       actionVerb: UPDATE
       description: >
-        Verifies evidence against acceptance criteria. A Jira issue marked
-        DONE does not satisfy this check. HIGH or CRITICAL risk needs human
-        approval (allowAutomatedHighRisk); failures yield
-        REQUIRES_HUMAN_REVIEW, INSUFFICIENT_EVIDENCE, STALE or REJECTED.
+        Verifies evidence, not Jira DONE. HIGH/CRITICAL needs recorded human
+        approval; no caller boolean can bypass. Failures yield
+        REQUIRES_HUMAN_REVIEW / INSUFFICIENT_EVIDENCE / STALE / REJECTED.
       inputs:
         contractId:
           title: Contract ID
@@ -415,16 +404,8 @@ modules:
           type: string
           required: true
           description: The Cordane evidence ID. Required.
-        reviewer:
-          title: Reviewer
-          type: string
-          required: true
-          description: The human reviewer account ID or name. Required.
-        allowAutomatedHighRisk:
-          title: Human-approved high risk
-          type: boolean
-          required: false
-          description: Explicit human approval to verify a HIGH or CRITICAL control. Required for those.
+        # Reviewer / approval identity are taken from authenticated Forge
+        # invocation context. No caller-supplied boolean can bypass approval.
 
     - key: rovo-get-status
       name: Get Cordane control status

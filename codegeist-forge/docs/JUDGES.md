@@ -18,13 +18,13 @@ npm test
 Expected output:
 
 ```
-# tests 35
-# suites 8
-# pass 35
+# tests 57
+# suites 14
+# pass 57
 # fail 0
 ```
 
-Those 35 tests are the product's real evidence. They are not smoke tests.
+Those 57 tests are the product's real evidence. They are not smoke tests.
 `tests/scenario.test.ts` runs the complete journey — register → extract →
 review → submit evidence → verify → amend → impact — against the shared
 action layer, and `tests/atomicity.test.ts` injects a failure at every
@@ -99,9 +99,9 @@ This is the table that matters most. It says exactly what is real.
 | Contract version comparison | `src/actions/version-actions.ts`, one clause at a time | ✅ Real |
 | Impact propagation scoped to changed clauses | Unchanged clauses are not changes; unaffected controls are recorded as evaluated with a reason | ✅ Real |
 | Deadline-change invalidation | Prior proof is stale because it was verified against the old deadline; the reason says so | ✅ Real |
-| Evidence verification distinct from Jira DONE | Jira status is never read on the decision path | ✅ Real |
+| Content-aware evidence verification distinct from Jira DONE | Actual readable evidence content is assessed per mandatory criterion; every SUPPORTED result needs a verbatim excerpt; 48h evidence fails a 24h requirement; reference-only evidence cannot verify; Jira status is never read on Cordane's decision path | ✅ Real |
 | Human-readable reason on every verdict | `reason` is a required field on `Evidence` and on every action result | ✅ Real |
-| High-risk human approval gate | `verify_control_evidence` refuses without an explicit operator override | ✅ Real |
+| High-risk human approval gate | HIGH/CRITICAL requires a recorded, authenticated human approval event for this evidence + version; caller-controlled `allowAutomatedHighRisk` no longer exists; agent cannot approve | ✅ Real |
 | Jira remediation issue creation | `create_remediation_issue` via the Forge Jira REST API, with duplicate detection | ✅ Real |
 | Audit trail | One immutable key per entry, listed by prefix query | ✅ Real |
 | Audit receipt | A derived, recomputed JSON view of the committed records | ✅ Real (JSON, **not** PDF) |
@@ -111,10 +111,10 @@ This is the table that matters most. It says exactly what is real.
 | Custom UI (issue panel, global page, project page) | `frontend/` — React + Vite, builds clean | ✅ Real |
 | Forge LLMs for extraction and classification | `@forge/llm` `claude-sonnet-4-6`; a failed call yields a truthful failure, never a fabricated obligation | ✅ Real |
 | — | | |
-| **PDF text extraction** | The action layer takes `extractedText` from the caller. **There is no PDF parser in this app.** | ❌ **Not built** |
+| **PDF text extraction** | Pasted or `.txt` / `.md` content; registered `extractedText`. **No reliable PDF parser in this app; PDF cannot verify without reliable extraction.** | ❌ **Not built** |
 | **Signed / hash-pinned PDF receipt** | The receipt is a recomputed JSON object. **No PDF, no signing, no hash pin.** | ❌ **Not built** |
-| **Human decision workflow for amendments** | `humanDecisionRequired` is recorded and surfaced. **There is no approve/reject action.** | ❌ **Not built** |
-| **Contract upload UI** | Registration happens through the action layer. **There is no upload form.** | ❌ **Not built** |
+| Human decision workflow for amendments | `humanDecisionRequired` + approve / reject (with reason) / pending; authenticated actor; history preserved; consequential changes require APPROVED | ✅ Real (local) |
+| Contract intake UI | Counterparty, title, version, dates, source reference, full text; `.txt` / `.md` upload; register first version + amendments; compile controls | ✅ Real (local) |
 | **`/judges` attack page** | The attacks are automated tests, not a UI page. **There is no such page.** | ❌ **Not built** |
 | **Teamwork Graph integration** | — | ❌ **Not built** |
 | **Marketplace listing** | The app is source-complete but **not published and not installed**. | ❌ **Not built** |

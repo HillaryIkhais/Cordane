@@ -184,6 +184,37 @@ export interface Control {
   amendmentImpactId?: string; // the amendment that last impacted this control
 }
 
+export enum CriterionAssessment {
+  SUPPORTED = "SUPPORTED",
+  NOT_SUPPORTED = "NOT_SUPPORTED",
+  AMBIGUOUS = "AMBIGUOUS",
+  NOT_ASSESSED = "NOT_ASSESSED",
+}
+
+/** Criterion-level assessment of actual evidence content. */
+export interface CriterionVerification {
+  /** The acceptance criterion, verbatim from the control. */
+  criterion: string;
+  assessment: CriterionAssessment;
+  /** Excerpt from the evidence. Required for SUPPORTED; validated verbatim. */
+  supportingExcerpt?: string;
+  /** Human-readable explanation. */
+  explanation: string;
+  /** True when a model proposed an excerpt that is not in the evidence. */
+  excerptRejected?: boolean;
+}
+
+/** An explicitly recorded, authenticated human approval event. */
+export interface HumanApproval {
+  approvedBy: string; // authenticated Atlassian accountId
+  approvedAt: ISODateString;
+  decision: "APPROVED";
+  contractVersion: string;
+  evidenceContentHash: string;
+  /** Which checks the human is approving, e.g. criterion-level review. */
+  approvalScope: string;
+}
+
 export interface Evidence {
   evidenceId: string;
   controlId: string;
@@ -197,6 +228,18 @@ export interface Evidence {
   reviewer?: string; // Atlassian accountId who reviewed
   reviewedAt?: ISODateString;
   historicalValidity: EvidenceValidity;
+  /** Actual evidence content. Required for content verification. */
+  evidenceContent?: string;
+  /** Source content type (e.g. text/plain, text/markdown). */
+  contentType?: string;
+  /** SHA-256 of evidenceContent, when content is available. */
+  contentHash?: string;
+  /** Content extraction status; unreadable evidence can never verify. */
+  contentExtractionState?: "COMPLETED" | "UNAVAILABLE" | "UNSUPPORTED" | "FAILED";
+  /** Per-criterion assessments, each with grounded evidence excerpts. */
+  criterionAssessments?: CriterionVerification[];
+  /** Explicit human approval, when a risky control requires one. */
+  humanApproval?: HumanApproval;
   supersededBy?: string; // evidenceId of replacement
   /** Why this evidence stopped being valid, when it did. */
   invalidationReason?: string;
@@ -226,6 +269,7 @@ export interface AmendmentImpact {
   humanDecision?: "APPROVED" | "REJECTED" | "PENDING";
   humanDecisionBy?: string;
   humanDecisionAt?: ISODateString;
+  humanDecisionReason?: string;
   auditTimestamp: ISODateString;
   /** The control definitions as they stood before this amendment. */
   previousControlDefinitions?: Record<string, Pick<Control, "sourceQuote" | "deadline" | "acceptanceCriteria" | "status">>;

@@ -23,10 +23,12 @@ import {
   extractControls,
   reviewControls,
   compareContractVersions,
+  recordAmendmentDecision,
   getAmendmentImpact,
   createRemediationIssue,
   submitControlEvidence,
   verifyControlEvidence,
+  approveControlVerification,
   getControlStatus,
   getControlRoom,
   generateAuditReceipt,
@@ -67,6 +69,32 @@ function buildJira(): JiraService {
 
 function buildStore(): CordaneStore {
   return new CordaneStore(buildBackend());
+}
+
+/* ------------------------------------------------------------------ */
+/* Authenticated identity                                              */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Account id derived from authenticated server-side invocation context.
+ * Caller-supplied payload identities are never trusted for authorship,
+ * review, approval or submission attribution. Fails closed when no
+ * authenticated human identity is available.
+ */
+export function authenticatedAccountId(ctx: any): string | undefined {
+  const c = ctx ?? {};
+  const principal = (c.principal as { accountId?: string } | undefined) ?? {};
+  const candidates = [c.accountId, c.actorAccountId, principal.accountId];
+  for (const id of candidates) {
+    if (typeof id === "string" && id.trim().length > 0) return id;
+  }
+  return undefined;
+}
+
+function requireHuman(ctx: any, purpose: string): string {
+  const id = authenticatedAccountId(ctx);
+  if (!id) throw new Error(`An authenticated human identity is required to ${purpose}`);
+  return id;
 }
 
 /* ------------------------------------------------------------------ */
@@ -157,11 +185,9 @@ export function toFailure(err: unknown): { error: string; code: string; detail?:
 /* Resolvers                                                           */
 /* ------------------------------------------------------------------ */
 
-export async function registerContractResolver(payload: any): Promise<any> {
-  const actor = payload.createdBy ?? "system";
+export async function registerContractResolver(payload: any, ctx?: any): Promise<any> {
   try {
-    // The contract id is derived from the counterparty and title, so it is
-    // known before the action runs and the lock can be taken on it.
+    const actor = requireHuman(ctx ?? payload?.context, "register a contract");
     const { contractId: cid } = require("./id");
     const contractId = cid(payload.counterparty, payload.title);
     return await runMutation(contractId, actor, async ({ uow }) =>
@@ -175,7 +201,7 @@ export async function registerContractResolver(payload: any): Promise<any> {
           effectiveDate: payload.effectiveDate,
           expiryDate: payload.expiryDate,
           priorVersionReferences: payload.priorVersionReferences,
-          createdBy: payload.createdBy ?? "system",
+          createdBy: actor,
         },
         uow,
         actor
@@ -186,10 +212,10 @@ export async function registerContractResolver(payload: any): Promise<any> {
   }
 }
 
-export async function extractControlsResolver(payload: any): Promise<any> {
-  const actor = payload.createdBy ?? payload.actor ?? "system";
+export async function extractControlsResolver(payload: any, ctx?: any): Promise<any> {
   try {
-    return await runMutation(payload.contractId, actor, async ({ uow, store }) => {
+    const actor = requireHuman(ctx ?? payload?.context, "extract controls");
+    return await runMutation(payload.contractId, actor, async ({ uow }) => {
       const version = await uow.getVersion(payload.versionId);
       if (!version) {
         throw new Error(`Version ${payload.versionId} not found`);
@@ -226,9 +252,9 @@ export function parseSpecialistFindings(value: unknown): SpecialistFinding[] {
   throw new Error("specialistFindings must be an array or a JSON-encoded array");
 }
 
-export async function reviewControlsResolver(payload: any): Promise<any> {
-  const actor = payload.reviewerAccountId ?? payload.reviewer ?? "system";
+export async function reviewControlsResolver(payload: any, ctx?: any): Promise<any> {
   try {
+    const actor = requireHuman(ctx ?? payload?.context, "review a control");
     const specialistFindings = parseSpecialistFindings(payload.specialistFindings);
     return await runMutation(payload.contractId, actor, async ({ uow }) => {
       const control = await uow.findControlAnywhere(payload.controlId);
@@ -239,7 +265,7 @@ export async function reviewControlsResolver(payload: any): Promise<any> {
         {
           controlId: payload.controlId,
           specialistFindings,
-          reviewer: payload.reviewerAccountId ?? payload.reviewer ?? "system",
+          reviewer: actor, // authenticated server identity; payload cannot override
           autoApproveLowRisk: payload.autoApproveLowRisk,
         },
         uow,
@@ -282,6 +308,37 @@ export async function compareVersionsResolver(payload: any): Promise<any> {
         actor
       );
     });
+  } catch (err) {
+    return toFailure(err);
+  }
+}
+
+
+export async function amendmentDecisionResolver(payload: any, ctx?: any): Promise<any> {
+  try {
+    const actor = requireHuman(ctx ?? payload?.context, "decide an amendment");
+    const impactId = payload.impactId;
+    if (!impactId) throw new Error("impactId is required");
+    const decision = payload.decision ?? payload.humanDecision;
+    if (decision !== "APPROVED" && decision !== "REJECTED" && decision !== "PENDING") {
+      throw new Error('decision must be "APPROVED", "REJECTED" or "PENDING"');
+    }
+
+    let contractId = payload.contractId;
+    if (!contractId) {
+      const reader = buildStore().begin();
+      const impact = await reader.findImpactAnywhere(impactId);
+      if (!impact) throw new Error(`Amendment impact ${impactId} not found`);
+      contractId = impact.contractId;
+    }
+
+    return await runMutation(contractId, actor, async ({ uow }) =>
+      recordAmendmentDecision(
+        { impactId, decision, reason: payload.reason ?? payload.humanDecisionReason },
+        uow,
+        actor
+      )
+    );
   } catch (err) {
     return toFailure(err);
   }
@@ -339,9 +396,9 @@ export function normaliseEvidenceType(value: unknown): EvidenceType {
   throw new Error(`evidenceType must be one of ${allowed.join(", ")}; received "${candidate}"`);
 }
 
-export async function submitEvidenceResolver(payload: any): Promise<any> {
-  const actor = payload.submitter ?? "system";
+export async function submitEvidenceResolver(payload: any, ctx?: any): Promise<any> {
   try {
+    const actor = requireHuman(ctx ?? payload?.context, "submit evidence");
     return await runMutation(payload.contractId, actor, async ({ uow }) => {
       const control = await uow.findControlAnywhere(payload.controlId);
       if (!control) {
@@ -352,8 +409,10 @@ export async function submitEvidenceResolver(payload: any): Promise<any> {
           controlId: payload.controlId,
           evidenceReference: payload.evidenceReference,
           evidenceType: normaliseEvidenceType(payload.evidenceType),
-          submitter: payload.submitter ?? "system",
+          submitter: actor,
           contractVersion: payload.contractVersion,
+          evidenceContent: payload.evidenceContent,
+          contentType: payload.contentType,
         },
         uow,
         actor
@@ -364,24 +423,46 @@ export async function submitEvidenceResolver(payload: any): Promise<any> {
   }
 }
 
-export async function verifyEvidenceResolver(payload: any): Promise<any> {
-  const actor = payload.reviewer ?? "system";
+export async function verifyEvidenceResolver(payload: any, ctx?: any): Promise<any> {
   try {
+    const actor = requireHuman(ctx ?? payload?.context ?? payload?._context, "verify evidence");
+    const evidenceId = payload.evidenceId;
+    if (!evidenceId) throw new Error("evidenceId is required");
+    if (!payload.contractId) throw new Error("contractId is required for verify_control_evidence");
+
     return await runMutation(payload.contractId, actor, async ({ uow }) => {
-      const evidence = await uow.findEvidenceAnywhere(payload.evidenceId);
-      if (!evidence) {
-        throw new Error(`Evidence ${payload.evidenceId} not found`);
-      }
-      return verifyControlEvidence(
-        {
-          evidenceId: payload.evidenceId,
-          reviewer: payload.reviewer ?? "system",
-          allowAutomatedHighRisk: payload.allowAutomatedHighRisk,
-        },
+      const evidence = await uow.findEvidenceAnywhere(evidenceId);
+      if (!evidence) throw new Error(`Evidence ${evidenceId} not found`);
+      return verifyControlEvidence({ evidenceId, reviewer: actor }, uow, actor);
+    });
+  } catch (err) {
+    return toFailure(err);
+  }
+}
+
+export async function approveControlVerificationResolver(payload: any, ctx?: any): Promise<any> {
+  try {
+    const actor = requireHuman(ctx ?? payload?.context, "approve verification");
+    const evidenceId = payload.evidenceId;
+    if (!evidenceId) throw new Error("evidenceId is required");
+
+    let contractId = payload.contractId;
+    if (!contractId) {
+      const reader = buildStore().begin();
+      const evidence = await reader.findEvidenceAnywhere(evidenceId);
+      if (!evidence) throw new Error(`Evidence ${evidenceId} not found`);
+      const control = await reader.findControlAnywhere(evidence.controlId);
+      if (!control) throw new Error(`Control ${evidence.controlId} not found`);
+      contractId = control.contractId;
+    }
+
+    return await runMutation(contractId, actor, async ({ uow }) =>
+      approveControlVerification(
+        { evidenceId, approvalScope: payload.approvalScope },
         uow,
         actor
-      );
-    });
+      )
+    );
   } catch (err) {
     return toFailure(err);
   }
@@ -475,6 +556,7 @@ export const resolvers = {
   extractControlsResolver,
   reviewControlsResolver,
   compareVersionsResolver,
+  amendmentDecisionResolver,
   getAmendmentImpactResolver,
   createRemediationResolver,
   submitEvidenceResolver,

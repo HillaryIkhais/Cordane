@@ -21,10 +21,12 @@ import {
   extractControlsResolver,
   reviewControlsResolver,
   compareVersionsResolver,
+  amendmentDecisionResolver,
   getAmendmentImpactResolver,
   createRemediationResolver,
   submitEvidenceResolver,
   verifyEvidenceResolver,
+  approveControlVerificationResolver,
   getControlStatusResolver,
   generateAuditReceiptResolver,
   getAuditTrailResolver,
@@ -35,10 +37,12 @@ export {
   extractControlsResolver,
   reviewControlsResolver,
   compareVersionsResolver,
+  amendmentDecisionResolver,
   getAmendmentImpactResolver,
   createRemediationResolver,
   submitEvidenceResolver,
   verifyEvidenceResolver,
+  approveControlVerificationResolver,
   getControlStatusResolver,
   generateAuditReceiptResolver,
   getAuditTrailResolver,
@@ -80,28 +84,22 @@ const resolver = new Resolver();
 
 resolver.define("registerContractResolver", async (req: InvocationRequest) => {
   const payload = payloadOf(req);
-  return registerContractResolver({
-    ...payload,
-    createdBy: payload.createdBy ?? accountId(req) ?? payload.actor ?? "system",
-  });
+  const ctx = contextOf(req);
+  // createdBy is taken from authenticated server context; payload cannot spoof it.
+  const { createdBy: _clientCreatedBy, ...rest } = payload;
+  return registerContractResolver(rest, ctx);
 });
 
 resolver.define("extractControlsResolver", async (req: InvocationRequest) => {
   const payload = payloadOf(req);
-  return extractControlsResolver({
-    ...payload,
-    createdBy: payload.createdBy ?? payload.actor ?? accountId(req) ?? "system",
-  });
+  const { createdBy: _clientCreatedBy, ...rest } = payload;
+  return extractControlsResolver(rest, contextOf(req));
 });
 
 resolver.define("reviewControlsResolver", async (req: InvocationRequest) => {
   const payload = payloadOf(req);
-  return reviewControlsResolver({
-    ...payload,
-    reviewer: payload.reviewer ?? payload.reviewerAccountId ?? accountId(req),
-    reviewerAccountId:
-      payload.reviewerAccountId ?? payload.reviewer ?? accountId(req),
-  });
+  const { reviewer: _r, reviewerAccountId: _ra, ...rest } = payload;
+  return reviewControlsResolver(rest, contextOf(req)); // reviewer = authenticated accountId
 });
 
 resolver.define("compareVersionsResolver", async (req: InvocationRequest) => {
@@ -110,6 +108,12 @@ resolver.define("compareVersionsResolver", async (req: InvocationRequest) => {
     ...payload,
     submittedBy: payload.submittedBy ?? accountId(req) ?? "system",
   });
+});
+
+resolver.define("amendmentDecisionResolver", async (req: InvocationRequest) => {
+  const payload = payloadOf(req);
+  const { decidedBy: _d, approvedBy: _a, reviewer: _r, humanDecisionBy: _h, ...rest } = payload;
+  return amendmentDecisionResolver(rest, contextOf(req));
 });
 
 resolver.define("getAmendmentImpactResolver", async (req: InvocationRequest) =>
@@ -126,18 +130,20 @@ resolver.define("createRemediationResolver", async (req: InvocationRequest) => {
 
 resolver.define("submitEvidenceResolver", async (req: InvocationRequest) => {
   const payload = payloadOf(req);
-  return submitEvidenceResolver({
-    ...payload,
-    submitter: payload.submitter ?? accountId(req) ?? payload.actor ?? "system",
-  });
+  const { submitter: _clientSubmitter, ...rest } = payload; // server derives submitter
+  return submitEvidenceResolver(rest, contextOf(req));
 });
 
 resolver.define("verifyEvidenceResolver", async (req: InvocationRequest) => {
   const payload = payloadOf(req);
-  return verifyEvidenceResolver({
-    ...payload,
-    reviewer: payload.reviewer ?? accountId(req) ?? "system",
-  });
+  const { reviewer: _clientReviewer, allowAutomatedHighRisk: _bypass, ...rest } = payload;
+  return verifyEvidenceResolver(rest, contextOf(req)); // reviewer = authenticated accountId
+});
+
+resolver.define("approveVerificationResolver", async (req: InvocationRequest) => {
+  const payload = payloadOf(req);
+  const { approvedBy: _a, reviewer: _r, allowAutomatedHighRisk: _b, ...rest } = payload;
+  return approveControlVerificationResolver(rest, contextOf(req)); // approval actor = authenticated accountId
 });
 
 resolver.define("getControlStatusResolver", async (req: InvocationRequest) => {
