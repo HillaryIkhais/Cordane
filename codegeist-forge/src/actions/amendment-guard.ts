@@ -12,8 +12,8 @@ import { ChangeClassification } from "../types";
 
 export interface MaterialChangeGuardResult {
   materialChange: boolean;
-  /** Recommended classification when a factual change is found / cannot be ruled out. */
-  classification?: ChangeClassification;
+  /** Recommended classification when a factual change is found / cannot be ruled out. `null` explicitly means no material change. */
+  classification?: ChangeClassification | null;
   /** Material facts affected. */
   facts: string[];
   /** Human-readable reason. */
@@ -29,11 +29,17 @@ export type IndependentMaterialChangeVerifier = (
 ) => Promise<MaterialChangeGuardResult>;
 
 export function surfaceEquivalent(oldText: string, newText: string): boolean {
+  // Normalise only harmless formatting: whitespace, letter case, markdown
+  // emphasis markers, and trivial terminal punctuation at clause end.
+  // Commas, semicolons, parentheses, quotation marks, negation, qualifiers
+  // and condition markers are NOT stripped; potentially meaningful punctuation
+  // is assessed rather than silently called no-material-effect.
   const normalise = (text: string) =>
     text
       .toLowerCase()
+      .replace(/[*_~]/g, "")
       .replace(/\s+/g, " ")
-      .replace(/[.,;:!?()[\]{}'"`]/g, "")
+      .replace(/[.!?]\s*$/, "")
       .trim();
   return normalise(oldText) === normalise(newText);
 }
@@ -152,23 +158,123 @@ export function deterministicMaterialChange(oldText: string, newText: string): M
   return undefined; // not established either way
 }
 
+/* ------------------------------------------------------------------ */
+/* Strict verifier output validation                                   */
+/* ------------------------------------------------------------------ */
+
+function verifierFailure(reason: string): MaterialChangeGuardResult {
+  return {
+    materialChange: true,
+    uncertain: true,
+    classification: ChangeClassification.MODIFIES_REQUIREMENT,
+    facts: ["invalid or incomplete verifier response"],
+    reason: `Independent verifier output rejected; cannot accept NO_MATERIAL_EFFECT. ${reason}`,
+  };
+}
+
+const VALID_VERIFIER_CLASSIFICATIONS = new Set<string>(Object.values(ChangeClassification));
+const MATERIAL_VERIFIER_CLASSIFICATIONS = new Set<string>([
+  ChangeClassification.MODIFIES_REQUIREMENT,
+  ChangeClassification.INTRODUCES_REQUIREMENT,
+  ChangeClassification.REMOVES_REQUIREMENT,
+  ChangeClassification.CHANGES_DEADLINE_OR_TRIGGER,
+  ChangeClassification.CHANGES_EXCEPTION_OR_CONDITION,
+  ChangeClassification.CHANGES_EVIDENCE_STANDARD,
+  ChangeClassification.MODIFIES_REQUIREMENT,
+]);
+const FORBIDDEN_MATERIAL_CLASSIFICATIONS = new Set<string>([
+  ChangeClassification.NO_MATERIAL_EFFECT,
+  "", // no empty alias
+]);
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Reject malformed, incomplete, contradictory or uncertain verifier output.
+ * The only safe `materialChange=false` response is an explicitly complete,
+ * explicitly non-uncertain `NO_MATERIAL_EFFECT` / `classification=null` /
+ * `classification=NO_MATERIAL_EFFECT` verdict with no contradictory fields.
+ */
+export function validateVerifierOutput(data: unknown, context = "verifier"): MaterialChangeGuardResult {
+  if (!isPlainObject(data)) return verifierFailure(`${context}: expected a JSON object.`);
+
+  if (typeof data.materialChange !== "boolean") {
+    return verifierFailure(`${context}: required boolean field materialChange is missing or invalid.`);
+  }
+  if (data.uncertain !== undefined && typeof data.uncertain !== "boolean") {
+    return verifierFailure(`${context}: uncertain must be boolean when present.`);
+  }
+  const uncertain = data.uncertain === true;
+
+  if (typeof data.reason !== "string" || data.reason.trim().length === 0) {
+    return verifierFailure(`${context}: required non-empty reason is missing.`);
+  }
+  if (!Array.isArray(data.facts) || !data.facts.every((f) => typeof f === "string")) {
+    return verifierFailure(`${context}: required string[] facts is missing or invalid.`);
+  }
+  if (!("classification" in data)) return verifierFailure(`${context}: required classification field is missing.`);
+
+  const classificationRaw = data.classification;
+  let classification: ChangeClassification | null;
+  if (classificationRaw === null) classification = null;
+  else if (typeof classificationRaw === "string" && VALID_VERIFIER_CLASSIFICATIONS.has(classificationRaw)) classification = classificationRaw as ChangeClassification;
+  else return verifierFailure(`${context}: classification is invalid.`);
+
+  const materialChange = data.materialChange;
+
+  if (uncertain && !materialChange) return verifierFailure(`${context}: uncertain=true contradicts materialChange=false.`);
+  if (uncertain && classification === ChangeClassification.NO_MATERIAL_EFFECT) {
+    return verifierFailure(`${context}: uncertain=true cannot carry NO_MATERIAL_EFFECT.`);
+  }
+  if (materialChange && classification === null) return verifierFailure(`${context}: materialChange=true cannot have classification=null.`);
+  if (materialChange && classification === ChangeClassification.NO_MATERIAL_EFFECT) {
+    return verifierFailure(`${context}: contradictory verdict materialChange=true + NO_MATERIAL_EFFECT.`);
+  }
+  if (materialChange && FORBIDDEN_MATERIAL_CLASSIFICATIONS.has(String(classification))) {
+    return verifierFailure(`${context}: contradictory classification.`);
+  }
+  if (materialChange && classification !== null && !MATERIAL_VERIFIER_CLASSIFICATIONS.has(classification)) {
+    return verifierFailure(`${context}: materialChange=true cannot carry ${classification}.`);
+  }
+  if (!materialChange && uncertain) return verifierFailure(`${context}: uncertain cannot be accepted as no-material-effect.`);
+  if (!materialChange && classification !== null && classification !== ChangeClassification.NO_MATERIAL_EFFECT) {
+    return verifierFailure(`${context}: materialChange=false cannot carry material classification ${classification}.`);
+  }
+  if (uncertain && classification !== ChangeClassification.MODIFIES_REQUIREMENT) {
+    return verifierFailure(`${context}: uncertain output must route to MODIFIES_REQUIREMENT or human review.`);
+  }
+
+  return {
+    materialChange,
+    classification: classification ?? undefined,
+    facts: data.facts.map((f) => String(f)),
+    reason: data.reason.trim(),
+    uncertain,
+  };
+}
+
 async function verifyNoMaterialEffectWithLLM(oldText: string, newText: string): Promise<MaterialChangeGuardResult> {
   const { llm } = await import("../llm");
-  const result = await llm.completeJson<Partial<MaterialChangeGuardResult>>(
+  const result = await llm.completeJson<unknown>(
     [
       {
         role: "system",
         content:
           "You are an independent contractual obligation-delta checker. Another model said NO_MATERIAL_EFFECT. " +
-          "Do not trust it. Check for any material change. Return ONLY JSON.",
+          "Do not trust it. Check for any material change. Return ONLY complete JSON. No missing fields. No contradictions.",
       },
       {
         role: "user",
         content: [
           "Compare OLD and NEW clause text. Check independently:",
           "- required action", "- deadline", "- trigger", "- responsible party", "- conditions/exceptions", "- evidence standard", "- scope", "",
-          "Return: { \"materialChange\": boolean, \"classification\": one of CHANGES_DEADLINE_OR_TRIGGER, CHANGES_EXCEPTION_OR_CONDITION, CHANGES_EVIDENCE_STANDARD, MODIFIES_REQUIREMENT, REMOVES_REQUIREMENT, INTRODUCES_REQUIREMENT, or null, \"facts\": string[], \"reason\": string, \"uncertain\": boolean }",
-          "materialChange=true when any material contractual fact changed. materialChange=false ONLY when no material fact changed (e.g. punctuation/formatting only). If you cannot safely tell, materialChange=true, uncertain=true, classification=MODIFIES_REQUIREMENT.",
+          "Return exactly: { \"materialChange\": boolean, \"classification\": one of CHANGES_DEADLINE_OR_TRIGGER, CHANGES_EXCEPTION_OR_CONDITION, CHANGES_EVIDENCE_STANDARD, MODIFIES_REQUIREMENT, REMOVES_REQUIREMENT, INTRODUCES_REQUIREMENT, NO_MATERIAL_EFFECT, or null, \"facts\": string[], \"reason\": string, \"uncertain\": boolean }",
+          "materialChange=true when any material contractual fact changed. classification must then be a material-change classification, never NO_MATERIAL_EFFECT.",
+          "materialChange=false ONLY when no material fact changed (e.g. punctuation/formatting only); classification=null or NO_MATERIAL_EFFECT; uncertain=false.",
+          "If you cannot safely tell, materialChange=true, uncertain=true, classification=MODIFIES_REQUIREMENT.",
+          "If materialChange=true + uncertain=true, classification=MODIFIES_REQUIREMENT.",
           "Do not invent changes.",
           `OLD:\n${oldText}`,
           `NEW:\n${newText}`,
@@ -182,20 +288,7 @@ async function verifyNoMaterialEffectWithLLM(oldText: string, newText: string): 
     return { materialChange: true, uncertain: true, classification: ChangeClassification.MODIFIES_REQUIREMENT, facts: ["unable to verify"], reason: `Independent verifier failed; cannot accept NO_MATERIAL_EFFECT. ${result.error}` };
   }
 
-  const data = result.data ?? {};
-  const validClassifications = new Set<string>(Object.values(ChangeClassification));
-  const classification = typeof data.classification === "string" && validClassifications.has(data.classification)
-    ? (data.classification as ChangeClassification)
-    : data.materialChange
-      ? ChangeClassification.MODIFIES_REQUIREMENT
-      : undefined;
-  return {
-    materialChange: data.materialChange === true || data.uncertain === true,
-    classification,
-    facts: Array.isArray(data.facts) ? data.facts.map((f) => String(f)) : [],
-    reason: typeof data.reason === "string" && data.reason.trim() ? data.reason : "Independent verifier returned no reason.",
-    uncertain: data.uncertain === true,
-  };
+  return validateVerifierOutput(result.data, "LLM verifier");
 }
 
 export async function independentAmendmentGuard(
@@ -213,14 +306,7 @@ export async function independentAmendmentGuard(
   if (verifier) {
     try {
       const verdict = await verifier(oldText, newText, proposedClassification);
-      if (verdict.materialChange) return verdict;
-      if (verdict.uncertain) return { ...verdict, materialChange: true, classification: verdict.classification ?? ChangeClassification.MODIFIES_REQUIREMENT };
-      if (verdict.materialChange === false && !verdict.uncertain) {
-        // Deterministic checks found nothing; explicit independent check
-        // confirms no material change.
-        return verdict;
-      }
-      return { materialChange: true, uncertain: true, classification: ChangeClassification.MODIFIES_REQUIREMENT, facts: ["uncertain"], reason: verdict.reason || "Could not verify no material change." };
+      return validateVerifierOutput(verdict, "injected independent verifier");
     } catch (err: any) {
       return { materialChange: true, uncertain: true, classification: ChangeClassification.MODIFIES_REQUIREMENT, facts: ["uncertain"], reason: `Independent verifier error; cannot accept NO_MATERIAL_EFFECT. ${err?.message ?? String(err)}` };
     }

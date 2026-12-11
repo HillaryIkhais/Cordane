@@ -171,13 +171,12 @@ export class ForgeJira implements JiraService {
     if (readback.description !== undefined) {
       const expected = normaliseSpace(input.description);
       const actual = normaliseSpace(readback.description);
-      if (expected.length > 0 && !actual.includes(expected) && actual !== expected) {
-        // Jira ADF may render formatting differences; require key substantive
-        // content rather than pretending byte equality. We compare normalised
-        // space and prefix inclusion, and reject clearly missing content.
-        if (!actual.includes(expected.slice(0, Math.min(expected.length, 80)))) {
-          throw new Error(`Jira readback description mismatch for ${data.key}`);
-        }
+      if (expected.length > 0 && actual !== expected && !actual.includes(expected)) {
+        // Require ALL submitted obligation + acceptance-criteria content.
+        // Normalise only whitespace, never accept a truncated first-N
+        // characters prefix as proof that the full description survived.
+        // Reject any missing / incomplete content.
+        throw new Error(`Jira readback description mismatch for ${data.key}`);
       }
     }
     if (readback.labels) {

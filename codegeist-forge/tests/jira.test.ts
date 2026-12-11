@@ -140,6 +140,24 @@ describe("ForgeJira (real @forge/api transport, injected)", () => {
     assert.ok(readbackCall, "created issue was read back from Jira");
   });
 
+  test("createIssue rejects partial / truncated description readback, not first-80 prefix", async () => {
+    let created = false;
+    const fullDescription = `Cordane control: CTRL-1\nContract: X\nRequirement: full\nAcceptance criteria: one; two; three; four; five; six; seven; eight; nine; ten.\nEvidence required: proof.\nRisk: HIGH`;
+    const requestJira = async (_r: { value: string }, init?: Record<string, unknown>) => {
+      if (String(init?.method ?? "GET") === "POST") {
+        created = true;
+        return { ok: true, status: 201, json: async () => ({ key: "P-9", id: "99" }), text: async () => "" };
+      }
+      // First 80 chars match, later acceptance criteria were truncated.
+      const truncated = fullDescription.slice(0, 80);
+      return { ok: true, status: 200, json: async () => ({ key: "P-9", id: "99", fields: { summary: "s", project: { key: "P" }, issuetype: { name: "Task" }, labels: [], description: { type: "doc", version: 1, content: [{ type: "paragraph", content: [{ type: "text", text: truncated }] }] } } }), text: async () => "" };
+    };
+    const jira = new ForgeJira({ requestJira, route: routeBuilder });
+    // Need sent summary match readback summary. Send matching.
+    await assert.rejects(() => jira.createIssue({ projectKey: "P", summary: "s", description: fullDescription, issueType: "Task", labels: [] }), /readback description mismatch/i);
+    assert.equal(created, true);
+  });
+
   test("createIssue refuses to report success when readback contents mismatch", async () => {
     let created = false;
     const requestJira = async (_r: { value: string }, init?: Record<string, unknown>) => {

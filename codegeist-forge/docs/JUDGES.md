@@ -18,13 +18,13 @@ npm test
 Expected output:
 
 ```
-# tests 70
-# suites 21
-# pass 70
+# tests 79
+# suites 23
+# pass 79
 # fail 0
 ```
 
-Those 70 tests are the product's real evidence. They are not smoke tests.
+Those 79 tests are the product's real evidence. They are not smoke tests.
 `tests/scenario.test.ts` runs the complete journey — register → extract →
 review → submit evidence → verify → amend → impact — against the shared
 action layer, and `tests/atomicity.test.ts` injects a failure at every
@@ -109,7 +109,7 @@ This is the table that matters most. It says exactly what is real.
 | Rovo agent + 10 shared-action tools | `manifest.yml` `rovo:agent`, `modules.action`, `rovo:mcp`, referencing `src/actions/`; no second implementation | ✅ Declared in the manifest (live Rovo not run) |
 | Rovo MCP tools (read-only) | `manifest.yml` `rovo:mcp` | ✅ Declared in the manifest |
 | Custom UI (issue panel, global page, project page) | `frontend/` — React + Vite, builds clean | ✅ Real |
-| Forge LLMs for extraction and classification | `@forge/llm` `claude-sonnet-4-6`; a failed call yields a truthful failure, never a fabricated obligation | ✅ Real |
+| Forge LLMs for extraction, classification + verification | `@forge/llm` `claude-sonnet-4-6`. The `NO_MATERIAL_EFFECT` check is a separate verification pass + deterministic checks + strict output validation; **not independent model diversity**. Failed calls are truthful, never fabricated obligations. | ✅ Real |
 | — | | |
 | **PDF text extraction** | Pasted or `.txt` / `.md` content; registered `extractedText`. **No reliable PDF parser in this app; PDF cannot verify without reliable extraction.** | ❌ **Not built** |
 | **Signed / hash-pinned PDF receipt** | The receipt is a recomputed JSON object. **No PDF, no signing, no hash pin.** | ❌ **Not built** |

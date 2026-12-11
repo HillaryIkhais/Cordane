@@ -21,7 +21,62 @@ const SAMPLE_V2 = `8.2 The Supplier shall notify the Customer of any security in
 
 9.1 The Supplier shall provide Customer with its current SOC 2 Type II report within 30 days of written request.`;
 
+interface SampleCheckpoint {
+  runId: string;
+  title: string;
+  contractId?: string;
+  v1id?: string;
+  incidentControlId?: string;
+  unaffectedControlId?: string;
+  incidentEvidenceId?: string;
+  unaffectedEvidenceId?: string;
+  incidentVerified: boolean;
+  unaffectedVerified: boolean;
+  amendmentRegistered: boolean;
+  v2id?: string;
+  priorVersionId?: string;
+  impact?: AmendmentImpact;
+  amendmentDecisionRecorded: boolean;
+  jiraRemediationCompleted: boolean;
+  jiraIssueKey?: string;
+  jiraRemediationControlId?: string;
+  postEvidenceId?: string;
+  postEvidenceVerified: boolean;
+  receipt?: Record<string, unknown>;
+}
+
+const SAMPLE_CHECKPOINT_STORAGE_KEY = "cordane:guided-sample-checkpoint";
+
+function readSampleCheckpoint(): SampleCheckpoint | null {
+  try {
+    const raw = typeof window !== "undefined" ? window.localStorage.getItem(SAMPLE_CHECKPOINT_STORAGE_KEY) : null;
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as SampleCheckpoint;
+    if (!parsed || typeof parsed !== "object" || typeof parsed.runId !== "string" || typeof parsed.title !== "string") return null;
+    return {
+      ...parsed,
+      incidentVerified: parsed.incidentVerified === true,
+      unaffectedVerified: parsed.unaffectedVerified === true,
+      amendmentRegistered: parsed.amendmentRegistered === true,
+      amendmentDecisionRecorded: parsed.amendmentDecisionRecorded === true,
+      jiraRemediationCompleted: parsed.jiraRemediationCompleted === true,
+      postEvidenceVerified: parsed.postEvidenceVerified === true,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeSampleCheckpoint(checkpoint: SampleCheckpoint | null): void {
+  try {
+    if (typeof window === "undefined") return;
+    if (checkpoint === null) window.localStorage.removeItem(SAMPLE_CHECKPOINT_STORAGE_KEY);
+    else window.localStorage.setItem(SAMPLE_CHECKPOINT_STORAGE_KEY, JSON.stringify(checkpoint));
+  } catch { /* persistent storage unavailable; in-session checkpoint still holds */ }
+}
+
 export function ContractWorkflow({ onChanged }: { onChanged: () => Promise<void> | void }) {
+  const [sampleCheckpoint, setSampleCheckpoint] = useState<SampleCheckpoint | null>(readSampleCheckpoint);
   const [counterparty, setCounterparty] = useState("");
   const [title, setTitle] = useState("");
   const [version, setVersion] = useState("v1");
@@ -53,25 +108,6 @@ export function ContractWorkflow({ onChanged }: { onChanged: () => Promise<void>
   const [verifyResult, setVerifyResult] = useState<string | null>(null);
   const [criterionAssessments, setCriterionAssessments] = useState<CriterionVerification[]>([]);
 
-
-interface SampleCheckpoint {
-  runId: string;
-  title: string;
-  contractId?: string;
-  v1id?: string;
-  incidentControlId?: string;
-  unaffectedControlId?: string;
-  incidentEvidenceId?: string;
-  unaffectedEvidenceId?: string;
-  incidentVerified: boolean;
-  unaffectedVerified: boolean;
-  amendmentRegistered: boolean;
-  v2id?: string;
-  priorVersionId?: string;
-  impact?: AmendmentImpact;
-}
-
-const [sampleCheckpoint, setSampleCheckpoint] = useState<SampleCheckpoint | null>(null);
 
   const [decisionReason, setDecisionReason] = useState("");
   const [remapSourceQuote, setRemapSourceQuote] = useState("");
@@ -214,13 +250,18 @@ const [sampleCheckpoint, setSampleCheckpoint] = useState<SampleCheckpoint | null
           incidentVerified: false,
           unaffectedVerified: false,
           amendmentRegistered: false,
+          amendmentDecisionRecorded: false,
+          jiraRemediationCompleted: false,
+          postEvidenceVerified: false,
         };
         setSampleCheckpoint(checkpoint);
+        writeSampleCheckpoint(checkpoint);
       }
 
       const saveCheckpoint = (patch: Partial<SampleCheckpoint>) => {
         checkpoint = { ...(checkpoint as SampleCheckpoint), ...patch };
         setSampleCheckpoint(checkpoint);
+        writeSampleCheckpoint(checkpoint); // persistent resume, not only React state
       };
 
       const sampleTitle = checkpoint.title;
@@ -342,24 +383,92 @@ const [sampleCheckpoint, setSampleCheckpoint] = useState<SampleCheckpoint | null
         setImpact(impactResult); setVersion("v2"); setExtractedText(SAMPLE_V2); setOriginalDocumentReference("sample:northstar-v2");
         setContractId(cid); setControlId(incidentControlId);
         saveCheckpoint({ amendmentRegistered: true, v2id, priorVersionId: registerV2.priorVersionId ?? v1id, impact: impactResult });
-
-        // Jira remediation for the affected control. Real call; no
-        // fabricated key. Separate from amendment atomicity. Failure does not
-        // roll back amendment but is reported truthfully.
-        if (jiraProjectKey.trim()) {
-          const remediationControlId = impactResult.affectedControls[0] ?? incidentControlId;
-          const rem = await run<{ issueKey: string }>(ACTIONS.CREATE_REMEDIATION, {
-            contractId: cid, controlId: remediationControlId, projectKey: jiraProjectKey.trim(), issueType, summary: "Update vendor incident notification procedure to 24 hours",
-          });
-          setJiraIssueKey(rem.issueKey); setJiraIssueStatus("UNKNOWN");
-        }
       }
 
+      /* Refresh actual persisted amendment state. */
+      if (checkpoint.amendmentRegistered && checkpoint.impact?.impactId) {
+        try {
+          const fresh = await run<{ impact: AmendmentImpact }>(ACTIONS.GET_AMENDMENT_IMPACT, { impactId: checkpoint.impact.impactId });
+          impactResult = fresh.impact ?? fresh;
+          setImpact(impactResult);
+          saveCheckpoint({ impact: impactResult });
+        } catch { /* retain saved checkpoint; do not pretend fresh read succeeded */ }
+      }
+
+      /* -------- consequential amendment decision checkpoint -------- */
+      if (impactResult.humanDecisionRequired && impactResult.humanDecision !== "APPROVED") {
+        setNotice(
+          `Amendment registered. Human decision required for ${impactResult.impactId}. ` +
+          `Review affected + unaffected clauses, approve mapped interpretation or reject with reason, then re-run. ` +
+          `No evidence verification or receipt is attempted while amendment decision is ${impactResult.humanDecision ?? "PENDING"}.`
+        );
+        throw new Error(`Consequential amendment awaits authenticated human decision on existing impact ${impactResult.impactId}; verification is blocked.`);
+      }
+      if (impactResult.humanDecisionRequired && impactResult.humanDecision === "APPROVED" && !checkpoint.amendmentDecisionRecorded) {
+        saveCheckpoint({ amendmentDecisionRecorded: true });
+      }
+
+      /* -------------------- Jira remediation checkpoint -------------------- */
+      if (jiraProjectKey.trim() && !checkpoint.jiraRemediationCompleted) {
+        // Separate checkpoint. Retrying Jira does not repeat amendment
+        // registration. Retrying after no project key later can still create.
+        const remediationControlId = impactResult.affectedControls[0] ?? incidentControlId;
+        const rem = await run<{ issueKey: string; controlId?: string }>(ACTIONS.CREATE_REMEDIATION, {
+          contractId: cid, controlId: remediationControlId, projectKey: jiraProjectKey.trim(), issueType, summary: "Update vendor incident notification procedure to 24 hours",
+        });
+        setJiraIssueKey(rem.issueKey); setJiraIssueStatus("UNKNOWN");
+        saveCheckpoint({ jiraRemediationCompleted: true, jiraIssueKey: rem.issueKey, jiraRemediationControlId: rem.controlId ?? remediationControlId });
+      } else if (checkpoint.jiraIssueKey) {
+        setJiraIssueKey(checkpoint.jiraIssueKey); setJiraIssueStatus("UNKNOWN");
+      }
+
+      /* -------------------- post-amendment evidence checkpoint -------------------- */
+      if (!checkpoint.postEvidenceVerified) {
+        let postEvidenceId = checkpoint.postEvidenceId;
+        if (!postEvidenceId) {
+          const post = await run<{ evidenceId: string }>(ACTIONS.SUBMIT_EVIDENCE, {
+            contractId: cid, controlId: incidentControlId, evidenceReference: "sample-updated-24h-runbook", evidenceType: "document",
+            contractVersion: "v2", evidenceContent: "Incident response runbook. The vendor will notify the clinic within 24 hours of discovery.", contentType: "text/plain",
+          });
+          postEvidenceId = post.evidenceId;
+          saveCheckpoint({ postEvidenceId });
+        }
+        setEvidenceId(postEvidenceId); setControlId(incidentControlId); setContractVersion("v2");
+
+        const postResult = await run<{ outcome: string; reason: string }>(ACTIONS.VERIFY_EVIDENCE, { contractId: cid, evidenceId: postEvidenceId });
+        if (postResult.outcome === "REQUIRES_HUMAN_REVIEW") {
+          setVerifyResult(`${postResult.outcome}: ${postResult.reason}`);
+          setNotice(
+            `Post-amendment evidence checkpoint. Approve or review THIS new V2 evidence ${postEvidenceId}; ` +
+            `re-run resumes. No old V1 evidence is reused. Reason: ${postResult.reason}`
+          );
+          throw new Error(`Post-amendment evidence requires authenticated human action on existing V2 evidence ${postEvidenceId}: ${postResult.reason}`);
+        }
+        if (postResult.outcome !== "VERIFIED") {
+          throw new Error(`Post-amendment evidence was not VERIFIED: ${postResult.outcome} — ${postResult.reason}`);
+        }
+        saveCheckpoint({ postEvidenceVerified: true });
+      }
+
+      /* -------------------- audit receipt checkpoint -------------------- */
+      let receipt: Record<string, unknown> | undefined = checkpoint.receipt;
+      if (!receipt) {
+        const receiptEvidenceId = checkpoint.postEvidenceId;
+        if (!receiptEvidenceId) throw new Error("Receipt checkpoint reached without verified post-amendment evidence id");
+        receipt = await run<Record<string, unknown>>(ACTIONS.GENERATE_AUDIT_RECEIPT, { controlId: incidentControlId, evidenceId: receiptEvidenceId });
+        saveCheckpoint({ receipt });
+      }
+
+      const impactSummary = impactResult;
       setNotice(
-        `Sample amendment processed. Changed clauses: ${impactResult.changedClauses?.length ?? 0}; ` +
-        `affected: ${impactResult.affectedControls?.length ?? 0}; stale evidence: ${impactResult.staleEvidence?.length ?? 0}; ` +
-        `unaffected preserved: ${impactResult.evaluatedControls?.length ?? 0}. Values are read from backend records.`
+        `Sample amendment + remediation + fresh V2 evidence + audit receipt processed. ` +
+        `Changed clauses: ${impactSummary.changedClauses?.length ?? 0}; ` +
+        `affected: ${impactSummary.affectedControls?.length ?? 0}; stale evidence: ${impactSummary.staleEvidence?.length ?? 0}; ` +
+        `unaffected preserved: ${impactSummary.evaluatedControls?.length ?? 0}; ` +
+        `receiptMode: ${receipt?.receiptMode ?? "see receipt"}; currentCompliance: ${receipt?.currentCompliance === true ? "true" : "false"}. ` +
+        `Values are read from backend records.`
       );
+      setImpact(impactSummary);
     });
   }
 
