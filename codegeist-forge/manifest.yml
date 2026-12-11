@@ -379,6 +379,11 @@ modules:
           type: string
           required: false
           description: Source content type, e.g. text/plain or text/markdown.
+        evidenceScope:
+          title: Evidence scope
+          type: string
+          required: false
+          description: CONTROL_DESIGN, OPERATING_EFFECTIVENESS or UNSPECIFIED.
         contractVersion:
           title: Contract version
           type: string
