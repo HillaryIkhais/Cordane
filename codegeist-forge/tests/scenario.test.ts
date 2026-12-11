@@ -311,6 +311,7 @@ async function buildScenario(): Promise<Scenario> {
       originalDocumentReference: "file://northstar-msa-v2.pdf",
       extractedText: CONTRACT_V2,
       createdBy: "alice",
+      humanConfirmedStructuredResult: true,
     },
     registerUow2,
     "alice"

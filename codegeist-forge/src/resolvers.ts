@@ -207,6 +207,7 @@ export async function registerAmendmentResolver(payload: any, ctx?: any): Promis
           expiryDate: payload.expiryDate,
           priorVersionReferences: payload.priorVersionReferences,
           createdBy: actor,
+          humanConfirmedStructuredResult: payload.humanConfirmedStructuredResult === true,
         },
         uow,
         actor

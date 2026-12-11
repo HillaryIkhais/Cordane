@@ -37,6 +37,13 @@ export interface RegisterContractInput {
   expiryDate?: ISODateString;
   priorVersionReferences?: string[];
   createdBy: string;
+  /**
+   * Required for amendments: explicit authenticated-human confirmation that
+   * contractual interpretation, classification and mapped obligations were
+   * reviewed. Caller-supplied confirmation alone never verifies evidence;
+   * server-side authenticated identity + separate human checkpoints apply.
+   */
+  humanConfirmedStructuredResult?: boolean;
 }
 
 export function sha256Hex(text: string): string {
@@ -120,6 +127,14 @@ export async function registerContract(
   const timestamp = now();
 
   const existing = await uow.getContract(id);
+
+  // No shared-action caller can bypass amendment confirmation merely by
+  // registering a new version directly instead of calling registerAmendment.
+  if (existing?.currentVersionId && existing.currentVersion !== input.version && input.humanConfirmedStructuredResult !== true) {
+    throw new Error(
+      "humanConfirmedStructuredResult=true is required before committing an amendment; no change was committed"
+    );
+  }
 
   // Idempotency: same contract, same version label, same document.
   if (existing && existing.currentVersion === input.version && existing.documentHash === documentHash) {

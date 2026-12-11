@@ -284,6 +284,17 @@ export async function registerAmendment(
   if (!existing) throw new Error(`Contract ${id} not found; register the original version first`);
   if (!existing.currentVersionId) throw new Error(`Contract ${id} has no current version to amend`);
 
+  // Amendment extraction + conservative classification are consequential.
+  // Never silently infer interpretation or commit a changed obligation until
+  // an explicitly authenticated human has confirmed the structured result.
+  // `recordAmendmentDecision(APPROVED)` remains a separate consequential
+  // amendment decision on the persisted impact; it is not inferred from this.
+  if (existing.currentVersion !== input.version && input.humanConfirmedStructuredResult !== true) {
+    throw new Error(
+      "humanConfirmedStructuredResult=true is required for amendment classification and mapped obligations; no change was committed"
+    );
+  }
+
   /* ---- idempotency: same version + same content + already-recorded impact ---- */
   if (existing.currentVersion === input.version) {
     const currentVersion = await uow.getVersion(existing.currentVersionId);

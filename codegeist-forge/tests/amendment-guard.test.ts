@@ -49,7 +49,7 @@ async function amendmentWithClassifier(oldText: string, newText: string, classif
   const r1 = await registerContract({ counterparty: "Northstar", title: "Clinic", version: "v1", originalDocumentReference: "v1", extractedText: V1, createdBy: "alice" }, u1, "alice");
   await u1.commit();
   let u2 = store.begin();
-  const r2 = await registerContract({ counterparty: "Northstar", title: "Clinic", version: "v2", originalDocumentReference: "v2", extractedText: V2, createdBy: "alice" }, u2, "alice");
+  const r2 = await registerContract({ counterparty: "Northstar", title: "Clinic", version: "v2", originalDocumentReference: "v2", extractedText: V2, createdBy: "alice", humanConfirmedStructuredResult: true }, u2, "alice");
   await u2.commit();
   void punctuationOnlyVersion;
 

@@ -147,7 +147,7 @@ describe("current + historical receipts", () => {
 
     // register v2 + atomic-style compare (separate here) with actual recompile
     let u2 = s.store.begin();
-    const reg2 = await registerContract({ counterparty: "Northstar Data Services", title: "Clinic Data Services Agreement", version: "v2", originalDocumentReference: "v2", extractedText: V2, createdBy: "alice" }, u2, "alice");
+    const reg2 = await registerContract({ counterparty: "Northstar Data Services", title: "Clinic Data Services Agreement", version: "v2", originalDocumentReference: "v2", extractedText: V2, createdBy: "alice", humanConfirmedStructuredResult: true }, u2, "alice");
     await u2.commit();
     const clausesV2 = await s.store.getClauses(reg2.version.versionId);
     const cmp = s.store.begin();

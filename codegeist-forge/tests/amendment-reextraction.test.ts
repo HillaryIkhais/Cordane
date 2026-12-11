@@ -29,7 +29,7 @@ async function setup() {
 
   let u2 = store.begin();
   const r2 = await registerContract(
-    { counterparty: "Northstar Data Services", title: "Clinic Data Services Agreement", version: "v2", originalDocumentReference: "v2", extractedText: V2, createdBy: "alice" },
+    { counterparty: "Northstar Data Services", title: "Clinic Data Services Agreement", version: "v2", originalDocumentReference: "v2", extractedText: V2, createdBy: "alice", humanConfirmedStructuredResult: true },
     u2, "alice"
   );
   await u2.commit();

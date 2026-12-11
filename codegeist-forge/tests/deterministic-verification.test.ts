@@ -154,7 +154,7 @@ test("48-hour → 24-hour production remapping: invalidate affected only; preser
   const amendmentUow = store.begin();
   const result = await registerAmendment({ ...contract, version: "v2", originalDocumentReference: "v2", extractedText: `8.2 Supplier shall notify Customer of a security incident within 24 hours.
 
-9.1 Supplier shall provide Customer with its current SOC 2 Type II report within 30 days of request.`, createdBy: "alice" }, amendmentUow, "alice");
+9.1 Supplier shall provide Customer with its current SOC 2 Type II report within 30 days of request.`, createdBy: "alice", humanConfirmedStructuredResult: true }, amendmentUow, "alice");
   await amendmentUow.commit();
 
   const remapped = await store.begin().findControlAnywhere(incident.controlId);
@@ -177,6 +177,31 @@ test("48-hour → 24-hour production remapping: invalidate affected only; preser
   const v1Clauses = await store.getClauses(r1.version.versionId);
   assert.ok(v1Clauses.find((c) => c.clauseIdentifier === "8.2")?.originalText.includes("48 hours"));
   assert.ok(evidence.find((e) => e.evidenceId === "EVID-INCIDENT")?.invalidationReason);
+});
+
+test("no amendment can commit before explicitly human-confirmed structured result + classification", async () => {
+  const store = new CordaneStore(new MemoryBackend());
+  const contract = { counterparty: "Northstar", title: "Clinic Data Services Agreement" };
+  let u1 = store.begin();
+  const registered = await registerContract({ ...contract, version: "v1", originalDocumentReference: "v1", extractedText: "8.2 Supplier shall notify Customer within 48 hours.", createdBy: "alice" }, u1, "alice");
+  await u1.commit();
+  const contractId = registered.contract.contractId;
+
+  let rejected = store.begin();
+  await assert.rejects(
+    () => registerContract({ ...contract, version: "v2", originalDocumentReference: "v2", extractedText: "8.2 Supplier shall notify Customer within 24 hours.", createdBy: "alice" }, rejected, "alice"),
+    /humanConfirmedStructuredResult=true.*no change was committed/i
+  );
+  let current = await store.begin().getContract(contractId);
+  assert.equal(current?.currentVersion, "v1");
+
+  let rejectedAmendment = store.begin();
+  await assert.rejects(
+    () => registerAmendment({ ...contract, version: "v3", originalDocumentReference: "v3", extractedText: "8.2 Supplier shall notify Customer within 24 hours.", createdBy: "alice" }, rejectedAmendment, "alice"),
+    /humanConfirmedStructuredResult=true.*no change was committed/i
+  );
+  current = await store.begin().getContract(contractId);
+  assert.equal(current?.currentVersion, "v1");
 });
 
 test("procedure/runbook can establish CONTROL_DESIGN, not OPERATING_EFFECTIVENESS", async () => {

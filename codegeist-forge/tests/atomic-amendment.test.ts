@@ -63,7 +63,7 @@ describe("registerAmendment atomicity", () => {
     backend.failAt = writeCountBefore + 1;
 
     const u = store.begin();
-    await registerAmendment({ ...IDENTITY, version: "v2", originalDocumentReference: "v2", extractedText: V2, createdBy: "alice" }, u, "alice");
+    await registerAmendment({ ...IDENTITY, version: "v2", originalDocumentReference: "v2", extractedText: V2, createdBy: "alice", humanConfirmedStructuredResult: true }, u, "alice");
     await assert.rejects(() => u.commit(), /Injected write failure/);
     backend.failAt = null;
 
@@ -81,7 +81,7 @@ describe("registerAmendment atomicity", () => {
     const { contractId } = await baseContract(store);
 
     let u = store.begin();
-    const result = await registerAmendment({ ...IDENTITY, version: "v2", originalDocumentReference: "v2", extractedText: V2, createdBy: "alice" }, u, "alice");
+    const result = await registerAmendment({ ...IDENTITY, version: "v2", originalDocumentReference: "v2", extractedText: V2, createdBy: "alice", humanConfirmedStructuredResult: true }, u, "alice");
     // NOTE production `reExtract` would run; it fails conservatively here
     // (no model inference), but registration + conservative remap + invalidation +
     // audit are inside this one transaction. We commit whatever it produced.

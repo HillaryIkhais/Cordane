@@ -209,6 +209,7 @@ export function ContractWorkflow({ onChanged }: { onChanged: () => Promise<void>
         extractedText: sourceText,
         ...(effectiveDate ? { effectiveDate } : {}),
         ...(expiryDate ? { expiryDate } : {}),
+        ...(isAmendment ? { humanConfirmedStructuredResult } : {}),
       }
     );
 
@@ -441,6 +442,7 @@ export function ContractWorkflow({ onChanged }: { onChanged: () => Promise<void>
         // separate compare call. We only reach here after baseline checks.
         const registerV2 = await run<{ version: { versionId: string }; impact?: AmendmentImpact; priorVersionId?: string; warnings?: string[] }>(ACTIONS.REGISTER_CONTRACT, {
           counterparty: sampleCounterparty, title: sampleTitle, version: "v2", originalDocumentReference: "sample:northstar-v2", extractedText: SAMPLE_V2,
+          humanConfirmedStructuredResult,
         });
 
         let v2id: string;
