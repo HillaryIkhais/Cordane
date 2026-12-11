@@ -485,10 +485,20 @@ export function ContractWorkflow({ onChanged }: { onChanged: () => Promise<void>
 
   return (
     <section className="section contract-workflow" style={{ marginBottom: 24 }}>
-      <div className="section-title">Contract intake & build</div>
+      <div className="section-title">Vendor obligation change</div>
+
+      {/* Product promise + exactly what evidence verification does/does not establish */}
+      <div className="card" style={{ marginBottom: 16 }}>
+        <div className="card-title">What has changed in our vendor obligations, and what needs attention?</div>
+        <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 8 }}>
+          Contract changes have consequences. Cordane maps amendments to affected controls,
+          separates stale evidence from preserved proof, creates targeted Jira remediation,
+          and makes accountable human + evidence checkpoints explicit.
+        </div>
+      </div>
 
       <div className="card" style={{ marginBottom: 16 }}>
-        <div className="card-title">1. Register a contract or amendment</div>
+        <div className="card-title">1. Register contract or vendor amendment</div>
         <div className="form-grid" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 10, marginTop: 12 }}>
           <label>Counterparty<br /><input className="input" value={counterparty} onChange={(e) => setCounterparty(e.target.value)} /></label>
           <label>Contract title<br /><input className="input" value={title} onChange={(e) => setTitle(e.target.value)} /></label>
@@ -619,6 +629,15 @@ export function ContractWorkflow({ onChanged }: { onChanged: () => Promise<void>
           </div>
           {evidenceContent.trim().length === 0 && <div className="app-error" style={{ marginTop: 8 }}>Reference-only evidence cannot be verified. Supply readable evidence content.</div>}
           {verifyResult && <div className={verifyResult.startsWith("VERIFIED") ? "app-success" : "app-error"} style={{ marginTop: 10 }}>{verifyResult}</div>}
+
+          <div className="app-error" style={{ marginTop: 10, background: "var(--surface)", color: "var(--text)", borderLeft: "3px solid var(--amber)" }}>
+            <strong>Scope of verification.</strong> `VERIFIED` means actual evidence supports each currently
+            applicable acceptance criterion for the current contract version. A written procedure can
+            establish <em>control-design alignment</em> (e.g. “notify within 24 hours”); it does not establish
+            <em> operating effectiveness</em>. SLA performance requires operational records such as incident
+            timestamps, notification logs, service reports, or provider attestations appropriate to the claim.
+            A report announcement is not the report itself. Jira `DONE` is not contractual verification.
+          </div>
 
           {criterionAssessments.length > 0 && (
             <div style={{ marginTop: 12 }}>

@@ -3,15 +3,41 @@
   <p><strong>The contract changed. Did the work?</strong></p>
 </div>
 
-Cordane finds the point at which an organisation's completed work no longer
-satisfies its latest contractual obligation. It connects contract clauses to
-operational controls, Jira remediation, actual evidence, amendments, and an
-auditable verification trail.
+Cordane reduces the gap between what a vendor agreement requires and what an
+organisation's people, processes and systems are actually prepared to do.
+
+When a contractual obligation changes, Cordane finds the point at which
+completed work or existing proof no longer satisfies the latest agreement. It
+connects source clauses to operational controls, Jira remediation, actual
+evidence, amendments, accountable decisions, and an auditable verification
+trail. **Contract changes have consequences; Cordane turns them into
+controlled operational change rather than another document in an inbox.**
 
 The central rule is simple: **a Jira issue marked DONE does not prove contract
 fulfilment.** Evidence is assessed against the current obligation and version;
 an amendment invalidates only proof that is actually affected; unrelated
 controls and evidence remain intact.
+
+### Who it is for
+
+**Third-party risk, vendor-governance, procurement, legal-operations, risk,
+security and operations teams.** Primary user: **Third-Party Risk Manager /
+Vendor Governance Lead.** Cordane does not replace a CLM, GRC or Jira; it
+connects agreement changes to controls, evidence, remediation, human review
+and audit trails. Clinic data services are an illustrative scenario, not a
+healthcare-only product.
+
+### What value is meant to be created
+
+- Faster operationalisation after amendments.
+- Fewer overlooked contractual changes.
+- Less unnecessary control rework.
+- Fewer outdated procedures / stale evidence.
+- Better visibility into unresolved obligations and ownership.
+- More defensible vendor-oversight trails.
+- Preserved valid proof while targeting affected proof only.
+
+These are product goals; no customer-discovery or measured ROI is claimed.
 
 ---
 
@@ -70,7 +96,7 @@ npm install
 npm run build
 ```
 
-Current checked results for this branch: **80 backend tests + 4 frontend
+Current checked results for this branch: **80 backend tests + 5 frontend
 tests**, typecheck, frontend build, and offline `@forge/manifest` validation.
 These are local checks, not a claim of live deployment.
 

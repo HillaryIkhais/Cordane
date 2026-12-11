@@ -122,6 +122,16 @@ The first failure is the reason. Every verdict carries a human-readable
 reason. Outcomes: `VERIFIED`, `REJECTED`, `INSUFFICIENT_EVIDENCE`, `STALE`,
 `REQUIRES_HUMAN_REVIEW`.
 
+**Scope of `VERIFIED`.** It means actual evidence supports every applicable
+acceptance criterion for the current version; it does not automatically prove
+real-world operating effectiveness. **Control-design alignment** (e.g. a
+procedure says notification occurs within 24 hours) is different from actual
+SLA performance. Operating effectiveness requires appropriate operational
+records such as incident timestamps, notification logs, service reports or
+provider attestations; whether those prove a claim depends on the actual
+acceptance criterion. A procedure cannot prove actual incident timing, and a
+report announcement is not the report itself.
+
 ### Storage that cannot tear
 
 Every logical action is one Forge Key-Value Store transaction. Either every
