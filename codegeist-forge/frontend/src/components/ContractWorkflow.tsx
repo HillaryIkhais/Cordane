@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { invokeFn, ACTIONS } from "../api";
 import { isFailure } from "../types";
+import { AmendmentImpactView } from "./AmendmentImpactView";
 import type { AmendmentImpact, Control, CriterionVerification } from "../types";
 
 function errMessage(e: unknown): string {
@@ -106,6 +107,7 @@ export function ContractWorkflow({ onChanged }: { onChanged: () => Promise<void>
 
   const [evidenceReference, setEvidenceReference] = useState("");
   const [evidenceType, setEvidenceType] = useState("document");
+  const [evidenceScope, setEvidenceScope] = useState<"CONTROL_DESIGN" | "OPERATING_EFFECTIVENESS" | "UNSPECIFIED">("UNSPECIFIED");
   const [evidenceContent, setEvidenceContent] = useState("");
   const [contentType, setContentType] = useState("text/plain");
   const [contractVersion, setContractVersion] = useState("v1");
@@ -317,7 +319,7 @@ export function ContractWorkflow({ onChanged }: { onChanged: () => Promise<void>
         if (!incidentEvidenceId) {
           const v1Evidence = await run<{ evidenceId: string }>(ACTIONS.SUBMIT_EVIDENCE, {
             contractId: cid, controlId: incidentControlId, evidenceReference: "sample-runbook", evidenceType: "document",
-            contractVersion: "v1", evidenceContent: "Incident response runbook. The vendor will notify the clinic within 48 hours of discovery.", contentType: "text/plain",
+            contractVersion: "v1", evidenceScope: "CONTROL_DESIGN", evidenceContent: "Incident response runbook. The vendor will notify the clinic within 48 hours of discovery.", contentType: "text/plain",
           });
           incidentEvidenceId = v1Evidence.evidenceId;
           saveCheckpoint({ incidentEvidenceId });
@@ -355,7 +357,7 @@ export function ContractWorkflow({ onChanged }: { onChanged: () => Promise<void>
         if (!unaffectedEvidenceId) {
           const u1 = await run<{ evidenceId: string }>(ACTIONS.SUBMIT_EVIDENCE, {
             contractId: cid, controlId: unaffectedControlId, evidenceReference: "sample-soc2", evidenceType: "document",
-            contractVersion: "v1", evidenceContent: "Current SOC 2 Type II report attached; will be provided within 30 days of written request.", contentType: "text/markdown",
+            contractVersion: "v1", evidenceScope: "CONTROL_DESIGN", evidenceContent: "Current SOC 2 Type II report attached; will be provided within 30 days of written request.", contentType: "text/markdown",
           });
           unaffectedEvidenceId = u1.evidenceId;
           saveCheckpoint({ unaffectedEvidenceId });
@@ -439,7 +441,7 @@ export function ContractWorkflow({ onChanged }: { onChanged: () => Promise<void>
         if (!postEvidenceId) {
           const post = await run<{ evidenceId: string }>(ACTIONS.SUBMIT_EVIDENCE, {
             contractId: cid, controlId: incidentControlId, evidenceReference: "sample-updated-24h-runbook", evidenceType: "document",
-            contractVersion: "v2", evidenceContent: "Incident response runbook. The vendor will notify the clinic within 24 hours of discovery.", contentType: "text/plain",
+            contractVersion: "v2", evidenceScope: "CONTROL_DESIGN", evidenceContent: "Incident response runbook. The vendor will notify the clinic within 24 hours of discovery.", contentType: "text/plain",
           });
           postEvidenceId = post.evidenceId;
           saveCheckpoint({ postEvidenceId });
@@ -495,6 +497,11 @@ export function ContractWorkflow({ onChanged }: { onChanged: () => Promise<void>
           separates stale evidence from preserved proof, creates targeted Jira remediation,
           and makes accountable human + evidence checkpoints explicit.
         </div>
+      </div>
+
+      {/* Actual amendment-impact output. Nothing illustrative is inserted. */}
+      <div style={{ marginBottom: 20 }}>
+        <AmendmentImpactView impacts={impact ? [impact] : []} controls={controls} />
       </div>
 
       <div className="card" style={{ marginBottom: 16 }}>
@@ -602,12 +609,17 @@ export function ContractWorkflow({ onChanged }: { onChanged: () => Promise<void>
             </label>
             <label>Contract version<br /><input className="input" value={contractVersion} onChange={(e) => setContractVersion(e.target.value)} /></label>
             <label>Content type<br /><input className="input" value={contentType} onChange={(e) => setContentType(e.target.value)} /></label>
+          <label>Evidence scope<br />
+              <select className="input" value={evidenceScope} onChange={(e) => setEvidenceScope(e.target.value as typeof evidenceScope)}>
+                <option value="UNSPECIFIED">Unspecified</option><option value="CONTROL_DESIGN">Control design aligned</option><option value="OPERATING_EFFECTIVENESS">Operating effectiveness evidence</option>
+              </select>
+            </label>
           </div>
           <label style={{ display: "block", marginTop: 10 }}>Evidence content<br /><textarea className="input" rows={10} value={evidenceContent} onChange={(e) => setEvidenceContent(e.target.value)} style={{ width: "100%" }} /></label>
           <input type="file" accept=".txt,.md,.markdown,text/plain,text/markdown" onChange={onEvidenceFile} style={{ marginTop: 8 }} />
           <div style={{ display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap" }}>
             <button className="btn" disabled={!!busy || !evidenceReference.trim()} onClick={() => guard("Submit evidence", async () => {
-              const r = await run<{ evidenceId: string }>(ACTIONS.SUBMIT_EVIDENCE, { contractId, controlId, evidenceReference, evidenceType, contractVersion, ...(evidenceContent ? { evidenceContent, contentType } : {}) });
+              const r = await run<{ evidenceId: string }>(ACTIONS.SUBMIT_EVIDENCE, { contractId, controlId, evidenceReference, evidenceType, contractVersion, evidenceScope, ...(evidenceContent ? { evidenceContent, contentType } : {}) });
               setEvidenceId(r.evidenceId); setVerifyResult("Evidence submitted; not yet verified."); setNotice(`Evidence submitted: ${r.evidenceId}`);
             })}>Submit evidence</button>
             <button className="btn" disabled={!!busy || !evidenceId} onClick={() => guard("Verify evidence", async () => {

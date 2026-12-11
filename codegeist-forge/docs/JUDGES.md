@@ -18,9 +18,9 @@ npm test
 Expected output:
 
 ```
-# tests 80
-# suites 23
-# pass 80
+# tests 82
+# suites 24
+# pass 82
 # fail 0
 ```
 

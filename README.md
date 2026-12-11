@@ -96,7 +96,7 @@ npm install
 npm run build
 ```
 
-Current checked results for this branch: **80 backend tests + 5 frontend
+Current checked results for this branch: **82 backend tests + 7 frontend
 tests**, typecheck, frontend build, and offline `@forge/manifest` validation.
 These are local checks, not a claim of live deployment.
 

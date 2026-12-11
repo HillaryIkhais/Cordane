@@ -216,6 +216,9 @@ export async function generateAuditReceipt(
     amendmentHistory,
     receiptMode,
     currentCompliance: currentComplianceSafe,
+    evidenceScope: evidence.evidenceScope ?? "UNSPECIFIED",
+    operatingEffectivenessVerified:
+      currentComplianceSafe && evidence.evidenceScope === "OPERATING_EFFECTIVENESS",
     historicalValidity,
     clauseIdentifier: snapshot.clauseIdentifier,
     sourceQuote: snapshot.sourceQuote,

@@ -156,6 +156,12 @@ export interface Deadline {
   recurring?: boolean;
 }
 
+/** What kind of proof evidence provides; separate from verification outcome. */
+export type EvidenceScope =
+  | "CONTROL_DESIGN"        // documented process/runbook is aligned with requirement
+  | "OPERATING_EFFECTIVENESS" // actual performance records show operation
+  | "UNSPECIFIED";
+
 export type RecompilationState = "RECOMPILED" | "RECOMPILATION_FAILED" | "REQUIRES_MAPPING_REVIEW";
 
 export interface PendingRecompilation {
@@ -278,6 +284,8 @@ export interface Evidence {
   invalidationReason?: string;
   /** The amendment impact that invalidated this evidence. */
   invalidatedByImpactId?: string;
+  /** CONTROL_DESIGN vs OPERATING_EFFECTIVENESS vs UNSPECIFIED. */
+  evidenceScope?: EvidenceScope;
   /** What was true when evidence was verified; never rewritten on amendment. */
   verificationSnapshot?: EvidenceVerificationSnapshot;
 }
@@ -396,6 +404,10 @@ export interface VerifyEvidenceResult {
   outcome: VerificationOutcome;
   reason: string;
   controlStatus: ControlStatus;
+  /** What this verdict establishes, not just whether it passed. */
+  evidenceScope?: EvidenceScope;
+  /** True only when currently valid + evidenceScope=OPERATING_EFFECTIVENESS. */
+  operatingEffectivenessVerified?: boolean;
 }
 
 export interface GetControlStatusResult {
@@ -423,6 +435,13 @@ export interface GenerateAuditReceiptResult {
   receiptMode: "CURRENT_COMPLIANCE" | "HISTORICAL";
   /** True only when the evidence currently proves the currently applicable obligation. */
   currentCompliance: boolean;
+  /**
+   * What `currentCompliance` establishes. CONTROL_DESIGN does not imply
+   * OPERATING_EFFECTIVENESS. 
+   */
+  evidenceScope?: EvidenceScope;
+  /** True only when currentCompliance + evidenceScope=OPERATING_EFFECTIVENESS. */
+  operatingEffectivenessVerified?: boolean;
   historicalValidity: "VALID" | "STALE" | "SUPERSEDED";
   clauseIdentifier?: string;
   sourceQuote?: string;

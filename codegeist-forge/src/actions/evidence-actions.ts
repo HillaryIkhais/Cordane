@@ -37,6 +37,8 @@ export interface SubmitEvidenceInput {
   evidenceContent?: string;
   /** Source content type, e.g. text/plain, text/markdown. */
   contentType?: string;
+  /** CONTROL_DESIGN vs OPERATING_EFFECTIVENESS vs UNSPECIFIED. */
+  evidenceScope?: import("../types").EvidenceScope;
 }
 
 /** No evidence content is silently truncated. */
@@ -89,6 +91,7 @@ export async function submitControlEvidence(
       ? "Evidence content submitted; awaiting criterion-level verification against the current control"
       : "Only an evidence reference was submitted. Content verification is unavailable; nothing can be VERIFIED.",
     historicalValidity: EvidenceValidity.VALID,
+    evidenceScope: input.evidenceScope ?? "UNSPECIFIED",
     ...(hasContent
       ? {
           evidenceContent: evidenceContent!,
@@ -485,7 +488,17 @@ export async function verifyControlEvidence(
     }, timestamp)
   );
 
-  return { evidenceId: input.evidenceId, controlId: evidence.controlId, outcome: finalOutcome, reason: finalReason, controlStatus: control.status };
+  const evidenceScope = evidence.evidenceScope ?? "UNSPECIFIED";
+  return {
+    evidenceId: input.evidenceId,
+    controlId: evidence.controlId,
+    outcome: finalOutcome,
+    reason: finalReason,
+    controlStatus: control.status,
+    evidenceScope,
+    operatingEffectivenessVerified:
+      finalOutcome === VerificationOutcome.VERIFIED && evidenceScope === "OPERATING_EFFECTIVENESS",
+  };
 }
 
 /* ------------------------------------------------------------------ */

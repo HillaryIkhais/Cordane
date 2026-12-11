@@ -399,3 +399,49 @@ describe("submission size and fidelity", () => {
     assert.equal(evidence?.contentHash, sha256Content(content));
   });
 });
+
+
+
+describe("evidence scope separation", () => {
+  test("CONTROL_DESIGN cannot imply OPERATING_EFFECTIVENESS; output scope is explicit", async () => {
+    const { store, control, version } = await seed();
+    const subUow = store.begin();
+    const sub = await submitControlEvidence(
+      { controlId: control.controlId, evidenceReference: "runbook", evidenceType: EvidenceType.DOCUMENT, submitter: "sec", contractVersion: version, evidenceContent: "Notification to the Customer occurs within 24 hours of discovery.", evidenceScope: "CONTROL_DESIGN" },
+      subUow, "sec"
+    );
+    await subUow.commit();
+
+    const vUow = store.begin();
+    const result = await verifyControlEvidence(
+      { evidenceId: sub.evidenceId, reviewer: "alice" },
+      vUow, "alice",
+      { assess: async ({ criteria }) => supported(criteria, "Notification to the Customer occurs within 24 hours of discovery.") }
+    );
+    await vUow.commit();
+
+    if (result.outcome !== VerificationOutcome.VERIFIED) throw new Error(`setup verification failed: ${result.reason}`);
+    assert.equal(result.evidenceScope, "CONTROL_DESIGN");
+    assert.equal(result.operatingEffectivenessVerified, false);
+
+    // Receipt scope is also explicit; current compliance doesn't imply
+    // operating effectiveness.
+    const receipt = await generateReceiptForScopeTest(store, control.controlId, sub.evidenceId);
+    assert.equal(receipt?.evidenceScope, "CONTROL_DESIGN");
+    assert.equal(receipt?.operatingEffectivenessVerified, false);
+  });
+
+  test("UNSPECIFIED remains unspecified rather than inferred", async () => {
+    const { store, control, version } = await seed();
+    const s = store.begin();
+    const sub = await submitControlEvidence({ controlId: control.controlId, evidenceReference: "x", evidenceType: EvidenceType.DOCUMENT, submitter: "x", contractVersion: version, evidenceContent: "x" }, s, "x");
+    await s.commit();
+    const evidence = await findEvidence(store, control.contractId, sub.evidenceId);
+    assert.equal(evidence?.evidenceScope, "UNSPECIFIED");
+  });
+});
+
+async function generateReceiptForScopeTest(store: CordaneStore, controlId: string, evidenceId: string) {
+  const { generateAuditReceipt } = await import("../src/actions/status-actions");
+  return generateAuditReceipt(controlId, evidenceId, store.begin());
+}
