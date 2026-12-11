@@ -24,6 +24,10 @@ export interface JiraIssue {
   summary: string;
   status: string;
   projectKey: string;
+  /** Plain-text description when read back; created issues verify it. */
+  description?: string;
+  issueType?: string;
+  labels?: string[];
 }
 
 export interface CreateIssueInput {
@@ -135,13 +139,14 @@ export class ForgeJira implements JiraService {
 
   async createIssue(input: CreateIssueInput): Promise<JiraIssue> {
     const { requestJira, route } = this.transport();
+    const sentLabels = input.labels.filter((l) => typeof l === "string" && l.length > 0);
     const body: any = {
       fields: {
         project: { key: input.projectKey },
         summary: input.summary,
         description: adf(input.description),
         issuetype: { name: input.issueType },
-        labels: input.labels.filter((l) => typeof l === "string" && l.length > 0),
+        labels: sentLabels,
       },
     };
     if (input.assigneeAccountId) body.fields.assignee = { accountId: input.assigneeAccountId };
@@ -153,15 +158,45 @@ export class ForgeJira implements JiraService {
       body: JSON.stringify(body),
     });
     const data = await readJson(resp, `Jira issue creation failed (status ${resp.status})`);
-    if (!data.key) {
-      throw new Error("Jira issue creation returned no key; refusing to report success.");
+    if (!data.key) throw new Error("Jira issue creation returned no key; refusing to report success.");
+
+    // READ BACK from Jira. A creation response key is not enough; verify the
+    // actual issue exists and its returned contents match what was submitted.
+    const readback = await this.getIssue(data.key);
+    if (!readback) throw new Error(`Jira created ${data.key} but readback failed; refusing to report verified remediation.`);
+    if (readback.key !== data.key) throw new Error(`Jira readback key mismatch for ${data.key}`);
+    if (readback.summary !== input.summary) throw new Error(`Jira readback summary mismatch for ${data.key}`);
+    if (readback.projectKey && readback.projectKey !== input.projectKey) throw new Error(`Jira readback project mismatch for ${data.key}`);
+    if (readback.issueType && readback.issueType !== input.issueType) throw new Error(`Jira readback issue type mismatch for ${data.key}: ${readback.issueType}`);
+    if (readback.description !== undefined) {
+      const expected = normaliseSpace(input.description);
+      const actual = normaliseSpace(readback.description);
+      if (expected.length > 0 && !actual.includes(expected) && actual !== expected) {
+        // Jira ADF may render formatting differences; require key substantive
+        // content rather than pretending byte equality. We compare normalised
+        // space and prefix inclusion, and reject clearly missing content.
+        if (!actual.includes(expected.slice(0, Math.min(expected.length, 80)))) {
+          throw new Error(`Jira readback description mismatch for ${data.key}`);
+        }
+      }
     }
+    if (readback.labels) {
+      const actual = [...readback.labels].sort();
+      const expected = [...sentLabels].sort();
+      for (const label of expected) {
+        if (!actual.includes(label)) throw new Error(`Jira readback missing label "${label}" on ${data.key}`);
+      }
+    }
+
     return {
-      key: data.key,
-      id: data.id ?? "",
-      summary: input.summary,
-      status: "UNKNOWN", // Jira's created issue status was not read back.
-      projectKey: input.projectKey,
+      key: readback.key || data.key,
+      id: readback.id ?? data.id ?? "",
+      summary: readback.summary,
+      status: readback.status, // actual Jira status read back; not contractual verification
+      projectKey: readback.projectKey || input.projectKey,
+      description: readback.description,
+      issueType: readback.issueType,
+      labels: readback.labels,
     };
   }
 
@@ -199,7 +234,7 @@ export class ForgeJira implements JiraService {
     const { requestJira, route } = this.transport();
     try {
       const resp = await requestJira(
-        route`/rest/api/3/issue/${issueKey}?fields=${"summary,status,project"}`,
+        route`/rest/api/3/issue/${issueKey}?fields=${"summary,status,project,description,issuetype,labels"}`,
         { method: "GET", headers: { Accept: "application/json" } }
       );
       if (!resp.ok) return null;
@@ -210,11 +245,30 @@ export class ForgeJira implements JiraService {
         summary: body.fields?.summary ?? "",
         status: body.fields?.status?.name ?? "",
         projectKey: body.fields?.project?.key ?? "",
+        description: adfToPlainText(body.fields?.description).trim(),
+        issueType: body.fields?.issuetype?.name ?? "",
+        labels: Array.isArray(body.fields?.labels) ? body.fields.labels : [],
       };
     } catch {
       return null;
     }
   }
+}
+
+function normaliseSpace(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
+}
+
+function adfToPlainText(node: any): string {
+  if (!node) return "";
+  if (typeof node === "string") return node;
+  if (typeof node.text === "string") return node.text;
+  if (Array.isArray(node)) return node.map(adfToPlainText).join("");
+  if (Array.isArray(node.content)) {
+    const inner = node.content.map(adfToPlainText).join("");
+    return node.type === "paragraph" || node.type === "heading" ? `${inner}\n` : inner;
+  }
+  return "";
 }
 
 async function readJson(resp: ForgeResponse, errorMessage: string): Promise<any> {
@@ -273,6 +327,9 @@ export class MemoryJira implements JiraService {
       summary: input.summary,
       status: "To Do",
       projectKey: input.projectKey,
+      description: input.description,
+      issueType: input.issueType,
+      labels: [...input.labels],
     };
     this.issues.set(key, issue);
     this.descriptions.set(key, input.description);

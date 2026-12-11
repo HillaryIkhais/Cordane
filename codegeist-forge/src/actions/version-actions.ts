@@ -38,6 +38,7 @@ import { CordaneStore } from "../kvs/store";
 import { MemoryBackend } from "../kvs/backend";
 import { extractControls, isGrounded } from "./extract-actions";
 import { registerContract, sha256Hex, type RegisterContractInput } from "./contract-actions";
+import { independentAmendmentGuard, type IndependentMaterialChangeVerifier } from "./amendment-guard";
 import { llm } from "../llm";
 
 export interface CompareVersionsInput {
@@ -57,6 +58,11 @@ export interface CompareVersionsInput {
    * MODIFIES_REQUIREMENT rather than silently assuming "no material effect".
    */
   classify?: (oldText: string, newText: string) => Promise<ChangeClassification>;
+  /**
+   * Independently verify a proposed NO_MATERIAL_EFFECT verdict. Injectable
+   * for adversarial tests; production uses a separate conservative check.
+   */
+  verifyNoMaterialEffect?: IndependentMaterialChangeVerifier;
   /**
    * Recompile an impacted control's obligation from the amended clause.
    * Production uses grounded Forge-LLM extraction; tests can inject a
@@ -428,14 +434,35 @@ export async function compareContractVersions(
     }
 
     const classify = input.classify ?? classifyChange;
-    const classification = await classify(oldClause?.originalText ?? "", newClause?.originalText ?? "");
+    let classification = await classify(oldClause?.originalText ?? "", newClause?.originalText ?? "");
+    let independentReason: string | undefined;
+
+    // An LLM's NO_MATERIAL_EFFECT verdict cannot by itself establish that an
+    // amendment is safe. Run an independent obligation-delta check. If it
+    // finds (or cannot rule out) a material change, route reconciliation;
+    // never silently leave stale evidence valid.
+    if (classification === ChangeClassification.NO_MATERIAL_EFFECT) {
+      const guard = await independentAmendmentGuard(
+        oldClause?.originalText ?? "",
+        newClause?.originalText ?? "",
+        classification,
+        input.verifyNoMaterialEffect
+      );
+      independentReason = guard.reason;
+      if (guard.materialChange) {
+        classification = guard.classification ?? ChangeClassification.MODIFIES_REQUIREMENT;
+      } else if (guard.uncertain) {
+        classification = ChangeClassification.MODIFIES_REQUIREMENT;
+      }
+    }
+
     changedClauses.push({
       clauseId: oldClause?.clauseId ?? "",
       clauseIdentifier: oldClause?.clauseIdentifier,
       oldText: oldClause?.originalText ?? "",
       newText: newClause?.originalText ?? "",
       classification,
-      semanticImpact: describeImpact(classification),
+      semanticImpact: independentReason ?? describeImpact(classification),
     });
   }
 

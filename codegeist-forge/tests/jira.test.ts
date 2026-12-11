@@ -86,8 +86,27 @@ describe("ForgeJira (real @forge/api transport, injected)", () => {
     await assert.rejects(() => jira.searchIssues("x"), /410.*removed/);
   });
 
-  test("createIssue POSTs to /rest/api/3/issue with ADF, project, issuetype, labels", async () => {
-    const { calls, requestJira } = recordingTransport(() => ({ json: { key: "P-9", id: "99" } }));
+  test("createIssue POSTs to /rest/api/3/issue with ADF, project, issuetype, labels; reads back actual contents", async () => {
+    const calls: RecordedCall[] = [];
+    const requestJira = async (r: { value: string }, init?: Record<string, unknown>) => {
+      const call: RecordedCall = { route: r.value, init };
+      calls.push(call);
+      const method = String(init?.method ?? "GET");
+      if (method === "POST") {
+        return { ok: true, status: 201, json: async () => ({ key: "P-9", id: "99" }), text: async () => "" };
+      }
+      // READBACK
+      return {
+        ok: true, status: 200, text: async () => "",
+        json: async () => ({
+          key: "P-9", id: "99",
+          fields: {
+            summary: "Fix it", status: { name: "To Do" }, project: { key: "P" }, issuetype: { name: "Task" },
+            labels: ["a", "b"], description: { type: "doc", version: 1, content: [{ type: "paragraph", content: [{ type: "text", text: "the obligation" }] }] },
+          },
+        }),
+      };
+    };
     const jira = new ForgeJira({ requestJira, route: routeBuilder });
     const issue = await jira.createIssue({
       projectKey: "P",
@@ -101,6 +120,9 @@ describe("ForgeJira (real @forge/api transport, injected)", () => {
     assert.equal(issue.key, "P-9");
     assert.equal(issue.id, "99");
     assert.equal(issue.summary, "Fix it");
+    assert.equal(issue.status, "To Do"); // actual readback, not contractual verification
+    assert.equal(issue.description, "the obligation");
+    assert.deepEqual(issue.labels, ["a", "b"]);
 
     const call = calls[0];
     assert.equal(call.route, "/rest/api/3/issue");
@@ -113,6 +135,23 @@ describe("ForgeJira (real @forge/api transport, injected)", () => {
     assert.deepEqual(body.fields.assignee, { accountId: "user-1" });
     assert.equal(body.fields.description.type, "doc");
     assert.equal(body.fields.description.content[0].content[0].text, "the obligation");
+
+    const readbackCall = calls.find((c) => c.init?.method === "GET" && c.route.startsWith("/rest/api/3/issue/P-9"));
+    assert.ok(readbackCall, "created issue was read back from Jira");
+  });
+
+  test("createIssue refuses to report success when readback contents mismatch", async () => {
+    let created = false;
+    const requestJira = async (_r: { value: string }, init?: Record<string, unknown>) => {
+      if (String(init?.method ?? "GET") === "POST") {
+        created = true;
+        return { ok: true, status: 201, json: async () => ({ key: "P-9", id: "99" }), text: async () => "" };
+      }
+      return { ok: true, status: 200, json: async () => ({ key: "P-9", id: "99", fields: { summary: "WRONG", project: { key: "P" }, issuetype: { name: "Task" }, labels: [], description: { type: "doc", version: 1, content: [] } } }), text: async () => "" };
+    };
+    const jira = new ForgeJira({ requestJira, route: routeBuilder });
+    await assert.rejects(() => jira.createIssue({ projectKey: "P", summary: "Fix it", description: "d", issueType: "Task", labels: [] }), /readback summary mismatch/i);
+    assert.equal(created, true);
   });
 
   test("createIssue refuses to report success without a key", async () => {

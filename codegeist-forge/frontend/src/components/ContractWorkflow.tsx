@@ -53,6 +53,26 @@ export function ContractWorkflow({ onChanged }: { onChanged: () => Promise<void>
   const [verifyResult, setVerifyResult] = useState<string | null>(null);
   const [criterionAssessments, setCriterionAssessments] = useState<CriterionVerification[]>([]);
 
+
+interface SampleCheckpoint {
+  runId: string;
+  title: string;
+  contractId?: string;
+  v1id?: string;
+  incidentControlId?: string;
+  unaffectedControlId?: string;
+  incidentEvidenceId?: string;
+  unaffectedEvidenceId?: string;
+  incidentVerified: boolean;
+  unaffectedVerified: boolean;
+  amendmentRegistered: boolean;
+  v2id?: string;
+  priorVersionId?: string;
+  impact?: AmendmentImpact;
+}
+
+const [sampleCheckpoint, setSampleCheckpoint] = useState<SampleCheckpoint | null>(null);
+
   const [decisionReason, setDecisionReason] = useState("");
   const [remapSourceQuote, setRemapSourceQuote] = useState("");
   const [remapRequiredAction, setRemapRequiredAction] = useState("");
@@ -183,101 +203,156 @@ export function ContractWorkflow({ onChanged }: { onChanged: () => Promise<void>
       // real persistent records, real verification. No pre-rendered output.
       const sampleCounterparty = "Northstar Data Services";
 
-      // REPEATABILITY: a unique sample-run contract title. Never overwrites a
-      // real or prior sample contract; never registers V1 after V2 on one
-      // contract; no version history can be reversed.
-      const sampleRunId = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-      const sampleTitle = `Clinic Data Services Agreement — Sample ${sampleRunId}`;
+      // Resume a checkpoint when possible. A pause for authenticated human
+      // approval must NOT create a new contract, new baseline or new evidence.
+      let checkpoint: SampleCheckpoint | null = sampleCheckpoint;
+      if (!checkpoint || checkpoint.amendmentRegistered) {
+        const runId = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+        checkpoint = {
+          runId,
+          title: `Clinic Data Services Agreement — Sample ${runId}`,
+          incidentVerified: false,
+          unaffectedVerified: false,
+          amendmentRegistered: false,
+        };
+        setSampleCheckpoint(checkpoint);
+      }
 
-      setCounterparty(sampleCounterparty); setTitle(sampleTitle); setVersion("v1"); setContractVersion("v1"); setOriginalDocumentReference("sample:northstar-v1"); setExtractedText(SAMPLE_V1);
+      const saveCheckpoint = (patch: Partial<SampleCheckpoint>) => {
+        checkpoint = { ...(checkpoint as SampleCheckpoint), ...patch };
+        setSampleCheckpoint(checkpoint);
+      };
 
-      // Register v1
-      const registerV1 = await run<{ contract: { contractId: string }; version: { versionId: string; documentHash: string; clauseIdentifiers?: string[] }; warnings: string[] }>(
-        ACTIONS.REGISTER_CONTRACT,
-        { counterparty: sampleCounterparty, title: sampleTitle, version: "v1", originalDocumentReference: "sample:northstar-v1", extractedText: SAMPLE_V1 }
-      );
-      const cid = registerV1.contract.contractId;
-      const v1id = registerV1.version.versionId;
-      setContractId(cid); setVersionId(v1id); setRegisteredVersion("v1"); setDocumentHash(registerV1.version.documentHash);
+      const sampleTitle = checkpoint.title;
 
-      // Extract + find incident control
-      const extractedV1 = await run<{ controls: Control[]; warnings: string[] }>(ACTIONS.EXTRACT_CONTROLS, { contractId: cid, versionId: v1id });
-      setControls(extractedV1.controls ?? []); setExtractionWarnings(extractedV1.warnings ?? []);
-      const incident = (extractedV1.controls ?? []).find((c) => c.clauseIdentifier === "8.2");
-      const unaffected = (extractedV1.controls ?? []).find((c) => c.clauseIdentifier === "9.1");
-      if (!incident) throw new Error("The sample incident control was not extracted from the real contract; nothing is faked.");
+      // Register v1 once.
+      if (!checkpoint.contractId || !checkpoint.v1id) {
+        setCounterparty(sampleCounterparty); setTitle(sampleTitle); setVersion("v1"); setContractVersion("v1"); setOriginalDocumentReference("sample:northstar-v1"); setExtractedText(SAMPLE_V1);
 
-      // BASELINE 1: actual evidence really checked. Nothing proceeds on an
-      // unchecked or failed verification result.
-      const v1Evidence = await run<{ evidenceId: string }>(ACTIONS.SUBMIT_EVIDENCE, {
-        contractId: cid, controlId: incident.controlId, evidenceReference: "sample-runbook", evidenceType: "document",
-        contractVersion: "v1", evidenceContent: "Incident response runbook. The vendor will notify the clinic within 48 hours of discovery.", contentType: "text/plain",
-      });
-      setControlId(incident.controlId); setEvidenceId(v1Evidence.evidenceId); setContractVersion("v1");
-
-      const incidentV1Result = await run<{ outcome: string; reason: string }>(ACTIONS.VERIFY_EVIDENCE, { contractId: cid, evidenceId: v1Evidence.evidenceId });
-      const incidentNeedsHuman =
-        incidentV1Result.outcome === "REQUIRES_HUMAN_REVIEW" &&
-        (incident.riskLevel === "HIGH" || incident.riskLevel === "CRITICAL");
-
-      if (incidentNeedsHuman) {
-        setVerifyResult(`${incidentV1Result.outcome}: ${incidentV1Result.reason}`);
-        setNotice(
-          `Baseline paused. The incident control is ${incident.riskLevel}; human approval is required. ` +
-          `Choose “Record my human approval (if required)” for ${v1Evidence.evidenceId}, re-run verification, then re-run the guided sample ` +
-          `(it will start a separate sample contract; no version history is changed).`
+        const registerV1 = await run<{ contract: { contractId: string }; version: { versionId: string; documentHash: string; clauseIdentifiers?: string[] }; warnings: string[] }>(
+          ACTIONS.REGISTER_CONTRACT,
+          { counterparty: sampleCounterparty, title: sampleTitle, version: "v1", originalDocumentReference: "sample:northstar-v1", extractedText: SAMPLE_V1 }
         );
-        // Explicitly require the human gate; do not auto-approve, do not
-        // proceed to V2, and do not claim baseline verification.
-        throw new Error(`Baseline verification requires human approval: ${incidentV1Result.reason}`);
-      }
-      if (incidentV1Result.outcome !== "VERIFIED") {
-        throw new Error(`Baseline incident evidence was not VERIFIED: ${incidentV1Result.outcome} — ${incidentV1Result.reason}`);
+        const cid = registerV1.contract.contractId;
+        const v1id = registerV1.version.versionId;
+        saveCheckpoint({ contractId: cid, v1id });
+        setContractId(cid); setVersionId(v1id); setRegisteredVersion("v1"); setDocumentHash(registerV1.version.documentHash);
       }
 
-      // BASELINE 2: unaffected clause. Required before showing preserved
-      // proof in the amendment comparison.
-      if (!unaffected) throw new Error("The unaffected SOC 2 control was not extracted; cannot prove unaffected preservation.");
-      const u1 = await run<{ evidenceId: string }>(ACTIONS.SUBMIT_EVIDENCE, {
-        contractId: cid, controlId: unaffected.controlId, evidenceReference: "sample-soc2", evidenceType: "document",
-        contractVersion: "v1", evidenceContent: "Current SOC 2 Type II report attached; will be provided within 30 days of written request.", contentType: "text/markdown",
-      });
-      const unaffectedV1Result = await run<{ outcome: string; reason: string }>(ACTIONS.VERIFY_EVIDENCE, { contractId: cid, evidenceId: u1.evidenceId });
-      if (unaffectedV1Result.outcome !== "VERIFIED") {
-        throw new Error(`Baseline unaffected evidence was not VERIFIED: ${unaffectedV1Result.outcome} — ${unaffectedV1Result.reason}`);
+      const cid = checkpoint.contractId!;
+      const v1id = checkpoint.v1id!;
+      setContractId(cid); setVersionId(v1id); setContractVersion("v1");
+      setCounterparty(sampleCounterparty); setTitle(sampleTitle);
+
+      // Extract + find incident control once.
+      if (!checkpoint.incidentControlId || !checkpoint.unaffectedControlId) {
+        const extractedV1 = await run<{ controls: Control[]; warnings: string[] }>(ACTIONS.EXTRACT_CONTROLS, { contractId: cid, versionId: v1id });
+        setControls(extractedV1.controls ?? []); setExtractionWarnings(extractedV1.warnings ?? []);
+        const incident = (extractedV1.controls ?? []).find((c) => c.clauseIdentifier === "8.2");
+        const unaffected = (extractedV1.controls ?? []).find((c) => c.clauseIdentifier === "9.1");
+        if (!incident) throw new Error("The sample incident control was not extracted from the real contract; nothing is faked.");
+        if (!unaffected) throw new Error("The unaffected SOC 2 control was not extracted; cannot prove unaffected preservation.");
+        saveCheckpoint({ incidentControlId: incident.controlId, unaffectedControlId: unaffected.controlId });
       }
 
-      // Register amendment v2. Because registering a new version of an
-      // existing contract routes through `registerAmendment`, registration +
-      // recompilation + selective invalidation + impact + audit are ONE
-      // atomic backend transaction. We do NOT call compare separately here.
-      const registerV2 = await run<{ version: { versionId: string }; impact?: AmendmentImpact; priorVersionId?: string; warnings?: string[] }>(ACTIONS.REGISTER_CONTRACT, {
-        counterparty: sampleCounterparty, title: sampleTitle, version: "v2", originalDocumentReference: "sample:northstar-v2", extractedText: SAMPLE_V2,
-      });
+      const incidentControlId = checkpoint.incidentControlId!;
+      const unaffectedControlId = checkpoint.unaffectedControlId!;
+      setControlId(incidentControlId);
 
-      // Backwards-compatible path only if backend returns no impact.
+      /* -------------------- baseline incident -------------------- */
+      if (!checkpoint.incidentVerified) {
+        let incidentEvidenceId = checkpoint.incidentEvidenceId;
+        if (!incidentEvidenceId) {
+          const v1Evidence = await run<{ evidenceId: string }>(ACTIONS.SUBMIT_EVIDENCE, {
+            contractId: cid, controlId: incidentControlId, evidenceReference: "sample-runbook", evidenceType: "document",
+            contractVersion: "v1", evidenceContent: "Incident response runbook. The vendor will notify the clinic within 48 hours of discovery.", contentType: "text/plain",
+          });
+          incidentEvidenceId = v1Evidence.evidenceId;
+          saveCheckpoint({ incidentEvidenceId });
+        }
+        setEvidenceId(incidentEvidenceId); setControlId(incidentControlId); setContractVersion("v1");
+
+        const incidentV1Result = await run<{ outcome: string; reason: string }>(ACTIONS.VERIFY_EVIDENCE, { contractId: cid, evidenceId: incidentEvidenceId });
+
+        const incidentControlRoom = await run<{ controls: Control[] }>(ACTIONS.GET_CONTROL_STATUS, { controlId: incidentControlId });
+        const incidentRisk = incidentControlRoom.controls?.find((c) => c.controlId === incidentControlId)?.riskLevel;
+        const incidentNeedsHuman =
+          incidentV1Result.outcome === "REQUIRES_HUMAN_REVIEW" &&
+          (incidentRisk === "HIGH" || incidentRisk === "CRITICAL");
+
+        if (incidentNeedsHuman) {
+          setVerifyResult(`${incidentV1Result.outcome}: ${incidentV1Result.reason}`);
+          setNotice(
+            `Baseline paused. The incident control is ${incidentRisk}; human approval is required for THIS evidence. ` +
+            `Choose “Record my human approval (if required)” for ${incidentEvidenceId}, re-run verification, then re-run the guided sample. ` +
+            `The same contract, control and evidence will resume; no new baseline will be created.`
+          );
+          // Explicitly require the human gate; no auto-approve, no V2, no
+          // repeated baseline, no new contract.
+          throw new Error(`Baseline verification requires human approval on existing evidence ${incidentEvidenceId}: ${incidentV1Result.reason}`);
+        }
+        if (incidentV1Result.outcome !== "VERIFIED") {
+          throw new Error(`Baseline incident evidence was not VERIFIED: ${incidentV1Result.outcome} — ${incidentV1Result.reason}`);
+        }
+        saveCheckpoint({ incidentVerified: true });
+      }
+
+      /* -------------------- baseline unaffected -------------------- */
+      if (!checkpoint.unaffectedVerified) {
+        let unaffectedEvidenceId = checkpoint.unaffectedEvidenceId;
+        if (!unaffectedEvidenceId) {
+          const u1 = await run<{ evidenceId: string }>(ACTIONS.SUBMIT_EVIDENCE, {
+            contractId: cid, controlId: unaffectedControlId, evidenceReference: "sample-soc2", evidenceType: "document",
+            contractVersion: "v1", evidenceContent: "Current SOC 2 Type II report attached; will be provided within 30 days of written request.", contentType: "text/markdown",
+          });
+          unaffectedEvidenceId = u1.evidenceId;
+          saveCheckpoint({ unaffectedEvidenceId });
+        }
+        const unaffectedV1Result = await run<{ outcome: string; reason: string }>(ACTIONS.VERIFY_EVIDENCE, { contractId: cid, evidenceId: unaffectedEvidenceId });
+        if (unaffectedV1Result.outcome !== "VERIFIED") {
+          throw new Error(`Baseline unaffected evidence was not VERIFIED: ${unaffectedV1Result.outcome} — ${unaffectedV1Result.reason}`);
+        }
+        saveCheckpoint({ unaffectedVerified: true });
+      }
+
+      /* -------------------- atomic amendment -------------------- */
       let impactResult: AmendmentImpact;
-      let v2id: string;
-      if (registerV2.impact) {
-        impactResult = registerV2.impact;
-        v2id = registerV2.version.versionId;
+      if (checkpoint.amendmentRegistered && checkpoint.impact) {
+        impactResult = checkpoint.impact;
       } else {
-        const comparison = await run<{ impact: AmendmentImpact } | AmendmentImpact>(ACTIONS.COMPARE_VERSIONS, { contractId: cid, priorVersionId: v1id, newVersionId: registerV2.version.versionId });
-        impactResult = (comparison as any).impact ?? comparison;
-        v2id = registerV2.version.versionId;
-      }
-
-      setPriorVersionId(registerV2.priorVersionId ?? v1id); setVersionId(v2id); setRegisteredVersion("v2"); setContractVersion("v2");
-      setImpact(impactResult); setVersion("v2"); setExtractedText(SAMPLE_V2); setOriginalDocumentReference("sample:northstar-v2");
-      setContractId(cid); setControlId(incident.controlId);
-
-      // Jira remediation for the affected control. Real call; no fabricated key.
-      if (jiraProjectKey.trim()) {
-        const remediationControlId = impactResult.affectedControls[0] ?? incident.controlId;
-        const rem = await run<{ issueKey: string }>(ACTIONS.CREATE_REMEDIATION, {
-          contractId: cid, controlId: remediationControlId, projectKey: jiraProjectKey.trim(), issueType, summary: "Update vendor incident notification procedure to 24 hours",
+        // Register amendment v2. Because registering a new version routes
+        // through `registerAmendment`, registration + recompilation +
+        // invalidation + impact + audit are ONE atomic transaction. No
+        // separate compare call. We only reach here after baseline checks.
+        const registerV2 = await run<{ version: { versionId: string }; impact?: AmendmentImpact; priorVersionId?: string; warnings?: string[] }>(ACTIONS.REGISTER_CONTRACT, {
+          counterparty: sampleCounterparty, title: sampleTitle, version: "v2", originalDocumentReference: "sample:northstar-v2", extractedText: SAMPLE_V2,
         });
-        setJiraIssueKey(rem.issueKey); setJiraIssueStatus("UNKNOWN");
+
+        let v2id: string;
+        if (registerV2.impact) {
+          impactResult = registerV2.impact;
+          v2id = registerV2.version.versionId;
+        } else {
+          const comparison = await run<{ impact: AmendmentImpact } | AmendmentImpact>(ACTIONS.COMPARE_VERSIONS, { contractId: cid, priorVersionId: v1id, newVersionId: registerV2.version.versionId });
+          impactResult = (comparison as any).impact ?? comparison;
+          v2id = registerV2.version.versionId;
+        }
+
+        setPriorVersionId(registerV2.priorVersionId ?? v1id); setVersionId(v2id); setRegisteredVersion("v2"); setContractVersion("v2");
+        setImpact(impactResult); setVersion("v2"); setExtractedText(SAMPLE_V2); setOriginalDocumentReference("sample:northstar-v2");
+        setContractId(cid); setControlId(incidentControlId);
+        saveCheckpoint({ amendmentRegistered: true, v2id, priorVersionId: registerV2.priorVersionId ?? v1id, impact: impactResult });
+
+        // Jira remediation for the affected control. Real call; no
+        // fabricated key. Separate from amendment atomicity. Failure does not
+        // roll back amendment but is reported truthfully.
+        if (jiraProjectKey.trim()) {
+          const remediationControlId = impactResult.affectedControls[0] ?? incidentControlId;
+          const rem = await run<{ issueKey: string }>(ACTIONS.CREATE_REMEDIATION, {
+            contractId: cid, controlId: remediationControlId, projectKey: jiraProjectKey.trim(), issueType, summary: "Update vendor incident notification procedure to 24 hours",
+          });
+          setJiraIssueKey(rem.issueKey); setJiraIssueStatus("UNKNOWN");
+        }
       }
 
       setNotice(
