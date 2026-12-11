@@ -29,6 +29,9 @@ app:
   id: ari:cloud:ecosystem::app/00000000-0000-4000-8000-000000000000
   runtime:
     name: nodejs24.x
+  # Rovo discovery `app.rovo` is documented for inclusion from 2027-01-05,
+  # but @forge/manifest 13.9.1 (@forge/cli 16.0.0 used here) rejects it.
+  # Not added until a newer packaged validator / live CLI can verify it.
   description: >
     Cordane — Contract Control. Turns contractual obligations into verifiable
     operational controls, detects when amendments invalidate existing work or
