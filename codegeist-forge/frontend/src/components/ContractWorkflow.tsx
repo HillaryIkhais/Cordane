@@ -54,6 +54,11 @@ export function ContractWorkflow({ onChanged }: { onChanged: () => Promise<void>
   const [criterionAssessments, setCriterionAssessments] = useState<CriterionVerification[]>([]);
 
   const [decisionReason, setDecisionReason] = useState("");
+  const [remapSourceQuote, setRemapSourceQuote] = useState("");
+  const [remapRequiredAction, setRemapRequiredAction] = useState("");
+  const [remapAcceptanceCriteria, setRemapAcceptanceCriteria] = useState("");
+  const [remapDeadlineValue, setRemapDeadlineValue] = useState("");
+  const [remapDeadlineUnit, setRemapDeadlineUnit] = useState("hours");
 
   const [jiraProjectKey, setJiraProjectKey] = useState("");
   const [issueType, setIssueType] = useState("Task");
@@ -176,21 +181,24 @@ export function ContractWorkflow({ onChanged }: { onChanged: () => Promise<void>
     await guard("Guided sample", async () => {
       // Explicitly user-triggered illustrative case. Real backend actions,
       // real persistent records, real verification. No pre-rendered output.
-      setCounterparty("Northstar Data Services");
-      setTitle("Clinic Data Services Agreement");
-      // Fill local form fields too, but use local values for the actions.
       const sampleCounterparty = "Northstar Data Services";
-      const sampleTitle = "Clinic Data Services Agreement";
+
+      // REPEATABILITY: a unique sample-run contract title. Never overwrites a
+      // real or prior sample contract; never registers V1 after V2 on one
+      // contract; no version history can be reversed.
+      const sampleRunId = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+      const sampleTitle = `Clinic Data Services Agreement — Sample ${sampleRunId}`;
+
+      setCounterparty(sampleCounterparty); setTitle(sampleTitle); setVersion("v1"); setContractVersion("v1"); setOriginalDocumentReference("sample:northstar-v1"); setExtractedText(SAMPLE_V1);
 
       // Register v1
       const registerV1 = await run<{ contract: { contractId: string }; version: { versionId: string; documentHash: string; clauseIdentifiers?: string[] }; warnings: string[] }>(
         ACTIONS.REGISTER_CONTRACT,
-        { counterparty: sampleCounterparty, title: sampleTitle, version: "v1", originalDocumentReference: "sample:northstar-v1", extractedText: SAMPLE_V1, createdBy: undefined }
+        { counterparty: sampleCounterparty, title: sampleTitle, version: "v1", originalDocumentReference: "sample:northstar-v1", extractedText: SAMPLE_V1 }
       );
       const cid = registerV1.contract.contractId;
       const v1id = registerV1.version.versionId;
       setContractId(cid); setVersionId(v1id); setRegisteredVersion("v1"); setDocumentHash(registerV1.version.documentHash);
-      setCounterparty(sampleCounterparty); setTitle(sampleTitle); setOriginalDocumentReference("sample:northstar-v1"); setExtractedText(SAMPLE_V1); setVersion("v1");
 
       // Extract + find incident control
       const extractedV1 = await run<{ controls: Control[]; warnings: string[] }>(ACTIONS.EXTRACT_CONTROLS, { contractId: cid, versionId: v1id });
@@ -199,30 +207,69 @@ export function ContractWorkflow({ onChanged }: { onChanged: () => Promise<void>
       const unaffected = (extractedV1.controls ?? []).find((c) => c.clauseIdentifier === "9.1");
       if (!incident) throw new Error("The sample incident control was not extracted from the real contract; nothing is faked.");
 
-      // v1 evidence, content really checked
+      // BASELINE 1: actual evidence really checked. Nothing proceeds on an
+      // unchecked or failed verification result.
       const v1Evidence = await run<{ evidenceId: string }>(ACTIONS.SUBMIT_EVIDENCE, {
         contractId: cid, controlId: incident.controlId, evidenceReference: "sample-runbook", evidenceType: "document",
         contractVersion: "v1", evidenceContent: "Incident response runbook. The vendor will notify the clinic within 48 hours of discovery.", contentType: "text/plain",
       });
-      await run(ACTIONS.VERIFY_EVIDENCE, { contractId: cid, evidenceId: v1Evidence.evidenceId });
-      if (unaffected) {
-        const u1 = await run<{ evidenceId: string }>(ACTIONS.SUBMIT_EVIDENCE, {
-          contractId: cid, controlId: unaffected.controlId, evidenceReference: "sample-soc2", evidenceType: "document",
-          contractVersion: "v1", evidenceContent: "Current SOC 2 Type II report attached; will be provided within 30 days of written request.", contentType: "text/markdown",
-        });
-        await run(ACTIONS.VERIFY_EVIDENCE, { contractId: cid, evidenceId: u1.evidenceId });
+      setControlId(incident.controlId); setEvidenceId(v1Evidence.evidenceId); setContractVersion("v1");
+
+      const incidentV1Result = await run<{ outcome: string; reason: string }>(ACTIONS.VERIFY_EVIDENCE, { contractId: cid, evidenceId: v1Evidence.evidenceId });
+      const incidentNeedsHuman =
+        incidentV1Result.outcome === "REQUIRES_HUMAN_REVIEW" &&
+        (incident.riskLevel === "HIGH" || incident.riskLevel === "CRITICAL");
+
+      if (incidentNeedsHuman) {
+        setVerifyResult(`${incidentV1Result.outcome}: ${incidentV1Result.reason}`);
+        setNotice(
+          `Baseline paused. The incident control is ${incident.riskLevel}; human approval is required. ` +
+          `Choose “Record my human approval (if required)” for ${v1Evidence.evidenceId}, re-run verification, then re-run the guided sample ` +
+          `(it will start a separate sample contract; no version history is changed).`
+        );
+        // Explicitly require the human gate; do not auto-approve, do not
+        // proceed to V2, and do not claim baseline verification.
+        throw new Error(`Baseline verification requires human approval: ${incidentV1Result.reason}`);
+      }
+      if (incidentV1Result.outcome !== "VERIFIED") {
+        throw new Error(`Baseline incident evidence was not VERIFIED: ${incidentV1Result.outcome} — ${incidentV1Result.reason}`);
       }
 
-      // Register amendment v2 + compare
-      const registerV2 = await run<{ version: { versionId: string } }>(ACTIONS.REGISTER_CONTRACT, {
+      // BASELINE 2: unaffected clause. Required before showing preserved
+      // proof in the amendment comparison.
+      if (!unaffected) throw new Error("The unaffected SOC 2 control was not extracted; cannot prove unaffected preservation.");
+      const u1 = await run<{ evidenceId: string }>(ACTIONS.SUBMIT_EVIDENCE, {
+        contractId: cid, controlId: unaffected.controlId, evidenceReference: "sample-soc2", evidenceType: "document",
+        contractVersion: "v1", evidenceContent: "Current SOC 2 Type II report attached; will be provided within 30 days of written request.", contentType: "text/markdown",
+      });
+      const unaffectedV1Result = await run<{ outcome: string; reason: string }>(ACTIONS.VERIFY_EVIDENCE, { contractId: cid, evidenceId: u1.evidenceId });
+      if (unaffectedV1Result.outcome !== "VERIFIED") {
+        throw new Error(`Baseline unaffected evidence was not VERIFIED: ${unaffectedV1Result.outcome} — ${unaffectedV1Result.reason}`);
+      }
+
+      // Register amendment v2. Because registering a new version of an
+      // existing contract routes through `registerAmendment`, registration +
+      // recompilation + selective invalidation + impact + audit are ONE
+      // atomic backend transaction. We do NOT call compare separately here.
+      const registerV2 = await run<{ version: { versionId: string }; impact?: AmendmentImpact; priorVersionId?: string; warnings?: string[] }>(ACTIONS.REGISTER_CONTRACT, {
         counterparty: sampleCounterparty, title: sampleTitle, version: "v2", originalDocumentReference: "sample:northstar-v2", extractedText: SAMPLE_V2,
       });
-      const v2id = registerV2.version.versionId;
-      setPriorVersionId(v1id); setVersionId(v2id); setRegisteredVersion("v2"); setContractVersion("v2");
-      const comparison = await run<{ impact: AmendmentImpact } | AmendmentImpact>(ACTIONS.COMPARE_VERSIONS, { contractId: cid, priorVersionId: v1id, newVersionId: v2id });
-      const impactResult = (comparison as any).impact ?? comparison;
+
+      // Backwards-compatible path only if backend returns no impact.
+      let impactResult: AmendmentImpact;
+      let v2id: string;
+      if (registerV2.impact) {
+        impactResult = registerV2.impact;
+        v2id = registerV2.version.versionId;
+      } else {
+        const comparison = await run<{ impact: AmendmentImpact } | AmendmentImpact>(ACTIONS.COMPARE_VERSIONS, { contractId: cid, priorVersionId: v1id, newVersionId: registerV2.version.versionId });
+        impactResult = (comparison as any).impact ?? comparison;
+        v2id = registerV2.version.versionId;
+      }
+
+      setPriorVersionId(registerV2.priorVersionId ?? v1id); setVersionId(v2id); setRegisteredVersion("v2"); setContractVersion("v2");
       setImpact(impactResult); setVersion("v2"); setExtractedText(SAMPLE_V2); setOriginalDocumentReference("sample:northstar-v2");
-      setContractId(cid);
+      setContractId(cid); setControlId(incident.controlId);
 
       // Jira remediation for the affected control. Real call; no fabricated key.
       if (jiraProjectKey.trim()) {
@@ -233,7 +280,6 @@ export function ContractWorkflow({ onChanged }: { onChanged: () => Promise<void>
         setJiraIssueKey(rem.issueKey); setJiraIssueStatus("UNKNOWN");
       }
 
-      setControlId(incident.controlId);
       setNotice(
         `Sample amendment processed. Changed clauses: ${impactResult.changedClauses?.length ?? 0}; ` +
         `affected: ${impactResult.affectedControls?.length ?? 0}; stale evidence: ${impactResult.staleEvidence?.length ?? 0}; ` +
@@ -305,6 +351,37 @@ export function ContractWorkflow({ onChanged }: { onChanged: () => Promise<void>
             </div>
           )}
           {extractionWarnings.length > 0 && <ul className="warnings">{extractionWarnings.map((w, i) => <li key={i}>{w}</li>)}</ul>}
+        </div>
+      )}
+
+      {selectedControl && (selectedControl.recompilationState === "REQUIRES_MAPPING_REVIEW" || selectedControl.recompilationState === "RECOMPILATION_FAILED") && contractId && (
+        <div className="card app-error" style={{ marginBottom: 16 }}>
+          <div className="card-title">Amendment recompilation needs explicit human mapping</div>
+          <div style={{ fontSize: 12, marginTop: 8 }}>
+            Verification is blocked. Failed re-extraction did not replace the old obligation. Supply a verbatim quote from the amended clause, the new obligation, any new deadline, and explicitly remapped acceptance criteria.
+          </div>
+          {selectedControl.recompilationError && <div style={{ marginTop: 6 }}>{selectedControl.recompilationError}</div>}
+          <input className="input" value={remapSourceQuote} onChange={(e) => setRemapSourceQuote(e.target.value)} placeholder="Verbatim quote from amended clause" style={{ marginTop: 10, width: "100%" }} />
+          <input className="input" value={remapRequiredAction} onChange={(e) => setRemapRequiredAction(e.target.value)} placeholder="New required action" style={{ marginTop: 8, width: "100%" }} />
+          <textarea className="input" rows={4} value={remapAcceptanceCriteria} onChange={(e) => setRemapAcceptanceCriteria(e.target.value)} placeholder="One acceptance criterion per line" style={{ marginTop: 8, width: "100%" }} />
+          <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+            <input className="input" type="number" value={remapDeadlineValue} onChange={(e) => setRemapDeadlineValue(e.target.value)} placeholder="Deadline value (blank = none)" />
+            <select className="input" value={remapDeadlineUnit} onChange={(e) => setRemapDeadlineUnit(e.target.value)}>
+              <option value="hours">hours</option><option value="days">days</option><option value="months">months</option><option value="years">years</option>
+            </select>
+          </div>
+          <button className="btn" disabled={!!busy} style={{ marginTop: 10 }} onClick={() => guard("Remap amendment", async () => {
+            const criteria = remapAcceptanceCriteria.split(/\n+/).map((c) => c.trim()).filter(Boolean);
+            await run(ACTIONS.REMAP_CONTROL, {
+              contractId,
+              controlId: selectedControl.controlId,
+              sourceQuote: remapSourceQuote,
+              requiredAction: remapRequiredAction,
+              acceptanceCriteria: criteria,
+              deadline: remapDeadlineValue.trim() ? { value: Number(remapDeadlineValue), unit: remapDeadlineUnit } : null,
+            });
+            setRemapSourceQuote(""); setRemapRequiredAction(""); setRemapAcceptanceCriteria(""); setRemapDeadlineValue("");
+          })}>Record my explicit remapping + human review</button>
         </div>
       )}
 

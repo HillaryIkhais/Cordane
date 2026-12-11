@@ -29,13 +29,15 @@ import {
   type CompareVersionsResult,
   type Clause,
   type ContractVersion,
+  type Deadline,
 } from "../types";
-import { amendmentId, now } from "../id";
+import { amendmentId, contractId as makeContractId, now } from "../id";
 import type { UnitOfWork } from "../kvs/store";
 import { auditEntry } from "../kvs/store";
 import { CordaneStore } from "../kvs/store";
 import { MemoryBackend } from "../kvs/backend";
-import { extractControls } from "./extract-actions";
+import { extractControls, isGrounded } from "./extract-actions";
+import { registerContract, sha256Hex, type RegisterContractInput } from "./contract-actions";
 import { llm } from "../llm";
 
 export interface CompareVersionsInput {
@@ -74,8 +76,7 @@ async function reExtractControl(
     const extraction = await extractControls(newVersion, [newClause], scratch, "amendment-reextraction");
     const match =
       extraction.controls.find((c) => c.sourceClause === newClause.clauseId) ??
-      extraction.controls.find((c) => c.clauseIdentifier === newClause.clauseIdentifier) ??
-      extraction.controls[0];
+      extraction.controls.find((c) => c.clauseIdentifier === newClause.clauseIdentifier);
     if (!match) return undefined;
 
     // Only fields that the amended clause can legitimately change. Identity,
@@ -98,37 +99,273 @@ async function reExtractControl(
   }
 }
 
+function recompiledIsAdmissible(recompiled: Partial<Control>, newClause: Clause): recompiled is Partial<Control> & {
+  sourceQuote: string;
+  requiredAction: string;
+  acceptanceCriteria: string[];
+} {
+  const quote = typeof recompiled.sourceQuote === "string" ? recompiled.sourceQuote.trim() : "";
+  const requiredAction = typeof recompiled.requiredAction === "string" ? recompiled.requiredAction.trim() : "";
+  const acceptanceCriteria = Array.isArray(recompiled.acceptanceCriteria)
+    ? recompiled.acceptanceCriteria.map((c) => String(c).trim()).filter((c) => c.length > 0)
+    : [];
+  if (!quote || !requiredAction || acceptanceCriteria.length === 0) return false;
+  return isGrounded(quote, newClause.originalText);
+}
+
 function applyRecompiled(
   ctrl: Control,
-  recompiled: Partial<Control> | undefined,
+  recompiled: Partial<Control>,
   newClause: Clause,
   newVersion: ContractVersion
 ): boolean {
-  // Always move the control onto the amended version's source clause; the
-  // contractual obligation fields are replaced only when re-extraction
-  // produced a grounded match. Failure to re-extract keeps old text BUT
-  // leaves status CHANGE_REVIEW_REQUIRED; it never claims NO_MATERIAL_EFFECT.
+  if (!recompiledIsAdmissible(recompiled, newClause)) return false;
+
+  // Only a grounded, sufficiently recompiled control moves onto V2. A failed
+  // re-extraction leaves sourceVersion/sourceClause + old obligation intact.
   ctrl.sourceVersion = newVersion.version;
   ctrl.sourceClause = newClause.clauseId;
   ctrl.clauseIdentifier = newClause.clauseIdentifier ?? ctrl.clauseIdentifier;
-  if (!recompiled) return false;
 
   const assign = (key: keyof Control, value: unknown) => {
     if (value !== undefined) (ctrl[key] as any) = value;
   };
 
-  assign("sourceQuote", recompiled.sourceQuote);
+  assign("sourceQuote", recompiled.sourceQuote!.trim());
   assign("obligationType", recompiled.obligationType);
   assign("responsibleParty", recompiled.responsibleParty);
-  assign("requiredAction", recompiled.requiredAction);
-  assign("triggerOrCondition", recompiled.triggerOrCondition);
-  assign("deadline", recompiled.deadline);
+  assign("requiredAction", recompiled.requiredAction!.trim());
+  ctrl.triggerOrCondition = recompiled.triggerOrCondition ?? undefined;
+  ctrl.deadline = recompiled.deadline ?? undefined;
   assign("requiredEvidence", recompiled.requiredEvidence);
-  assign("acceptanceCriteria", recompiled.acceptanceCriteria);
+  assign("acceptanceCriteria", recompiled.acceptanceCriteria!.map((c) => c.trim()).filter((c) => c.length > 0));
   assign("consequenceOfNonFulfilment", recompiled.consequenceOfNonFulfilment);
   assign("riskLevel", recompiled.riskLevel);
   assign("riskReason", recompiled.riskReason);
+  ctrl.recompilationState = "RECOMPILED";
+  ctrl.recompilationError = undefined;
+  ctrl.pendingRecompilation = undefined;
   return true;
+}
+
+function markRecompilationFailed(
+  ctrl: Control,
+  newClause: Clause,
+  newVersion: ContractVersion,
+  reason: string
+): void {
+  // Fail closed. Nothing claims V2 mapping succeeded. Old V1 definition,
+  // evidence history, Jira links and prior receipts remain intact.
+  ctrl.status = ControlStatus.CHANGE_REVIEW_REQUIRED;
+  ctrl.recompilationState = "REQUIRES_MAPPING_REVIEW";
+  ctrl.recompilationError = reason;
+  ctrl.pendingRecompilation = {
+    targetSourceVersion: newVersion.version,
+    targetSourceClause: newClause.clauseId,
+    targetClauseIdentifier: newClause.clauseIdentifier,
+    targetClauseOriginalText: newClause.originalText,
+    reason,
+  };
+  // Do NOT change sourceVersion / sourceClause / sourceQuote / requiredAction
+  // / deadline / acceptanceCriteria.
+}
+
+
+export interface RegisterAmendmentResult {
+  contract: { contractId: string } & Record<string, unknown>;
+  version: ContractVersion;
+  warnings: string[];
+  impact: AmendmentImpact;
+  priorVersionId: string;
+  newVersionId: string;
+}
+
+/**
+ * Register an amendment + propagate impact atomically.
+ *
+ * The caller supplies the SAME contract identity + original counterparty /
+ * title + a NEW version + actual new source text. One unit-of-work receives:
+ * contract `currentVersion` advance, new version + clauses, recompilation,
+ * evidence invalidation, unaffected preservation, impact, audit. Any failure
+ * rolls back to V1/current prior version; no partially registered amendment.
+ */
+export async function registerAmendment(
+  input: RegisterContractInput,
+  uow: UnitOfWork,
+  actor: string
+): Promise<RegisterAmendmentResult> {
+  const id = makeContractId(input.counterparty, input.title);
+  const existing = await uow.getContract(id);
+  if (!existing) throw new Error(`Contract ${id} not found; register the original version first`);
+  if (!existing.currentVersionId) throw new Error(`Contract ${id} has no current version to amend`);
+
+  /* ---- idempotency: same version + same content + already-recorded impact ---- */
+  if (existing.currentVersion === input.version) {
+    const currentVersion = await uow.getVersion(existing.currentVersionId);
+    if (!currentVersion) throw new Error("Current version record is missing");
+    const incomingHash = sha256Hex(input.extractedText ?? "");
+    if (currentVersion.documentHash === incomingHash) {
+      const priorVersionId = currentVersion.previousVersion;
+      const priorVersion = priorVersionId ? await uow.getVersion(priorVersionId) : undefined;
+      if (priorVersionId && priorVersion) {
+        const impactId = amendmentId(id, priorVersion.version, currentVersion.version);
+        const impact = await uow.findImpactAnywhere(impactId);
+        if (impact) {
+          return {
+            contract: { contractId: id },
+            version: currentVersion,
+            warnings: ["Amendment already registered; no duplicate version or impact created"],
+            impact,
+            priorVersionId,
+            newVersionId: currentVersion.versionId,
+          };
+        }
+      }
+    }
+    throw new Error(`Version ${input.version} is already current and no matching completed amendment can be returned; nothing was changed`);
+  }
+
+  // `existing.currentVersion` is the label; we need its `versionId`.
+  const priorVersion = await uow.getVersion(existing.currentVersionId);
+  if (!priorVersion) throw new Error("Prior version record is missing");
+  const priorClauses = await uow.listClausesByVersion(priorVersion.versionId);
+
+  // Fail if input would re-register same version label w/ different content.
+  if (priorVersion.version === input.version) throw new Error(`Version ${input.version} already exists`);
+
+  const priorVersionId = priorVersion.versionId;
+
+  const registration = await registerContract(
+    {
+      ...input,
+      priorVersionReferences: [...new Set([...(existing.priorVersionReferences ?? []), priorVersionId, ...(input.priorVersionReferences ?? [])])],
+    },
+    uow,
+    actor
+  );
+
+  const newVersion = registration.version;
+  const newClauses = await uow.listClausesByVersion(newVersion.versionId);
+
+  const comparison = await compareContractVersions(
+    {
+      contractId: id,
+      priorVersion,
+      newVersion,
+      priorClauses,
+      newClauses,
+      submittedBy: actor,
+    },
+    uow,
+    actor
+  );
+
+  return {
+    contract: { contractId: id },
+    version: newVersion,
+    warnings: registration.warnings ?? [],
+    impact: comparison.impact,
+    priorVersionId,
+    newVersionId: newVersion.versionId,
+  };
+}
+
+export interface RemapControlAmendmentInput {
+  controlId: string;
+  /** Verbatim excerpt from the amended clause. */
+  sourceQuote: string;
+  /** New contractual obligation. */
+  requiredAction: string;
+  /** Explicitly remapped mandatory criteria. */
+  acceptanceCriteria: string[];
+  /** New deadline; null explicitly clears a previous deadline. */
+  deadline?: Deadline | null;
+  triggerOrCondition?: string;
+  requiredEvidence?: string[];
+  clauseIdentifier?: string;
+  sourceClause?: string;
+  sourceVersion?: string;
+  approvalScope?: string;
+}
+
+/**
+ * Human remap of a failed automatic recompilation. This is fail-closed: every
+ * mandatory element must be explicitly supplied, `sourceQuote` must occur
+ * verbatim in the amended clause, acceptance criteria must be non-empty, and
+ * no old criteria are retained. `actor` must be an authenticated human.
+ */
+export async function remapControlAmendment(
+  input: RemapControlAmendmentInput,
+  uow: UnitOfWork,
+  actor: string
+): Promise<{ controlId: string; recompilationState: "RECOMPILED"; mappedBy: string }> {
+  if (!actor || actor === "system" || actor.trim().length === 0) {
+    throw new Error("An authenticated human identity is required to remap an amendment");
+  }
+  const control = await uow.findControlAnywhere(input.controlId);
+  if (!control) throw new Error(`Control ${input.controlId} not found`);
+  if (control.recompilationState !== "REQUIRES_MAPPING_REVIEW" && control.recompilationState !== "RECOMPILATION_FAILED") {
+    throw new Error(`Control ${control.controlId} is not awaiting recompilation review`);
+  }
+
+  const sourceQuote = (input.sourceQuote ?? "").trim();
+  const requiredAction = (input.requiredAction ?? "").trim();
+  const acceptanceCriteria = (input.acceptanceCriteria ?? []).map((c) => String(c).trim()).filter((c) => c.length > 0);
+  if (!sourceQuote) throw new Error("A verbatim sourceQuote from the amended clause is required");
+  if (!requiredAction) throw new Error("The amended requiredAction is required");
+  if (acceptanceCriteria.length === 0) throw new Error("Explicitly remapped acceptanceCriteria are required");
+
+  const contract = await uow.getContract(control.contractId);
+  if (!contract) throw new Error(`Contract ${control.contractId} not found`);
+  const pending = control.pendingRecompilation;
+  const targetVersion = input.sourceVersion ?? pending?.targetSourceVersion ?? contract.currentVersion;
+  const targetSourceClause = input.sourceClause ?? pending?.targetSourceClause;
+  const targetClauseIdentifier = input.clauseIdentifier ?? pending?.targetClauseIdentifier;
+
+  // Find the amended clause. Prefer exact clause id, then clause identifier.
+  let clauses: Clause[] = [];
+  if (contract.currentVersionId) clauses = await uow.listClausesByVersion(contract.currentVersionId);
+  const clause =
+    (targetSourceClause ? clauses.find((c) => c.clauseId === targetSourceClause) : undefined) ??
+    (targetClauseIdentifier ? clauses.find((c) => c.clauseIdentifier === targetClauseIdentifier) : undefined) ??
+    clauses.find((c) => c.clauseId === pending?.targetSourceClause);
+
+  if (!clause) throw new Error("Could not locate the amended clause in the current contract version");
+  if (!isGrounded(sourceQuote, clause.originalText)) {
+    throw new Error("sourceQuote must appear verbatim in the amended clause; nothing is inferred");
+  }
+
+  control.sourceVersion = targetVersion;
+  control.sourceClause = clause.clauseId;
+  control.clauseIdentifier = clause.clauseIdentifier ?? targetClauseIdentifier ?? control.clauseIdentifier;
+  control.sourceQuote = sourceQuote;
+  control.requiredAction = requiredAction;
+  control.acceptanceCriteria = acceptanceCriteria;
+  control.deadline = input.deadline ?? undefined;
+  control.triggerOrCondition = input.triggerOrCondition?.trim() || undefined;
+  if (input.requiredEvidence) control.requiredEvidence = input.requiredEvidence.map((r) => String(r).trim()).filter((r) => r.length > 0);
+  control.status = ControlStatus.CHANGE_REVIEW_REQUIRED; // still requires evidence + human verification
+  control.recompilationState = "RECOMPILED";
+  control.recompilationError = undefined;
+  control.pendingRecompilation = undefined;
+  control.updatedAt = now();
+  await uow.upsertControl(control.contractId, control);
+
+  uow.addContractAudit(
+    control.contractId,
+    auditEntry("amendment_mapping_review", actor, "control", control.controlId, {
+      sourceVersion: control.sourceVersion,
+      sourceClause: control.sourceClause,
+      sourceQuote: control.sourceQuote,
+      requiredAction: control.requiredAction,
+      acceptanceCriteria: control.acceptanceCriteria,
+      deadline: control.deadline,
+      approvalScope: input.approvalScope ?? "explicit human remapping of failed amendment re-extraction",
+      mappedBy: actor,
+    }, control.updatedAt)
+  );
+
+  return { controlId: control.controlId, recompilationState: "RECOMPILED", mappedBy: actor };
 }
 
 /**
@@ -226,6 +463,12 @@ export async function compareContractVersions(
 
     for (const ctrl of impacted) {
       const ctrlEvidence = evidence.filter((e) => e.controlId === ctrl.controlId);
+      const originalDefinition = {
+        sourceQuote: ctrl.sourceQuote,
+        deadline: ctrl.deadline ? { ...ctrl.deadline } : undefined,
+        acceptanceCriteria: ctrl.acceptanceCriteria.slice(),
+        status: ctrl.status,
+      };
 
       /* Recompile the contractual obligation itself from the amended clause. */
       const recompileKinds = new Set<string>([
@@ -246,7 +489,16 @@ export async function compareContractVersions(
           } catch {
             recompiled = undefined; // conservative human review, not no-effect
           }
-          applyRecompiled(ctrl, recompiled, matchingNewClause, newVersion);
+          if (!applyRecompiled(ctrl, recompiled ?? {}, matchingNewClause, newVersion)) {
+            markRecompilationFailed(
+              ctrl,
+              matchingNewClause,
+              newVersion,
+              recompiled === undefined
+                ? "Automatic re-extraction failed to produce a grounded obligation for the amended clause."
+                : "Automatic re-extraction did not provide verbatim source quotation, required action, acceptance criteria, or clause match."
+            );
+          }
         }
       }
 
@@ -270,12 +522,7 @@ export async function compareContractVersions(
           // destroyed — the control is flagged for a human to confirm
           // applicability, and the reason is recorded.
           affectedControls.push(ctrl.controlId);
-          previousControlDefinitions[ctrl.controlId] = {
-            sourceQuote: ctrl.sourceQuote,
-            deadline: ctrl.deadline,
-            acceptanceCriteria: ctrl.acceptanceCriteria.slice(),
-            status: ctrl.status,
-          };
+          previousControlDefinitions[ctrl.controlId] = originalDefinition;
           ctrl.status = ControlStatus.CHANGE_REVIEW_REQUIRED;
           requiredRemediation.push(ctrl.controlId);
           humanDecisionRequired = true;
@@ -294,12 +541,7 @@ export async function compareContractVersions(
       }
 
       affectedControls.push(ctrl.controlId);
-      previousControlDefinitions[ctrl.controlId] = {
-        sourceQuote: ctrl.sourceQuote,
-        deadline: ctrl.deadline,
-        acceptanceCriteria: ctrl.acceptanceCriteria.slice(),
-        status: ctrl.status,
-      };
+      previousControlDefinitions[ctrl.controlId] = originalDefinition;
 
       switch (change.classification) {
         case ChangeClassification.REMOVES_REQUIREMENT: {

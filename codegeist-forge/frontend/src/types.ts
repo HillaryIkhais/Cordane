@@ -53,6 +53,8 @@ export interface Control {
   status: ControlStatus;
   linkedJiraIssueIds: string[];
   amendmentImpactId?: string;
+  recompilationState?: "RECOMPILED" | "RECOMPILATION_FAILED" | "REQUIRES_MAPPING_REVIEW";
+  recompilationError?: string;
 }
 
 export type CriterionAssessment =

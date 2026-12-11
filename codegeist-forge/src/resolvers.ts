@@ -23,7 +23,9 @@ import {
   extractControls,
   reviewControls,
   compareContractVersions,
+  registerAmendment,
   recordAmendmentDecision,
+  remapControlAmendment,
   getAmendmentImpact,
   createRemediationIssue,
   submitControlEvidence,
@@ -185,11 +187,50 @@ export function toFailure(err: unknown): { error: string; code: string; detail?:
 /* Resolvers                                                           */
 /* ------------------------------------------------------------------ */
 
+
+export async function registerAmendmentResolver(payload: any, ctx?: any): Promise<any> {
+  try {
+    const actor = requireHuman(ctx ?? payload?.context, "register an amendment");
+    const { contractId: cid } = require("./id");
+    const contractId = payload.contractId ?? cid(payload.counterparty, payload.title);
+
+    return await runMutation(contractId, actor, async ({ uow }) =>
+      registerAmendment(
+        {
+          counterparty: payload.counterparty,
+          title: payload.title,
+          version: payload.version,
+          originalDocumentReference: payload.originalDocumentReference,
+          extractedText: payload.extractedText,
+          effectiveDate: payload.effectiveDate,
+          expiryDate: payload.expiryDate,
+          priorVersionReferences: payload.priorVersionReferences,
+          createdBy: actor,
+        },
+        uow,
+        actor
+      )
+    );
+  } catch (err) {
+    return toFailure(err);
+  }
+}
+
 export async function registerContractResolver(payload: any, ctx?: any): Promise<any> {
   try {
     const actor = requireHuman(ctx ?? payload?.context, "register a contract");
     const { contractId: cid } = require("./id");
-    const contractId = cid(payload.counterparty, payload.title);
+    const contractId = payload.contractId ?? cid(payload.counterparty, payload.title);
+
+    // Registering a NEW version of an existing contract is an amendment:
+    // route it through the atomic register + impact path. It can no longer
+    // advance `currentVersion` without reconciliation.
+    const reader = buildStore().begin();
+    const existing = await reader.getContract(contractId);
+    if (existing?.currentVersionId && existing.currentVersion !== payload.version) {
+      return await registerAmendmentResolver(payload, ctx ?? payload?.context);
+    }
+
     return await runMutation(contractId, actor, async ({ uow }) =>
       registerContract(
         {
@@ -277,9 +318,9 @@ export async function reviewControlsResolver(payload: any, ctx?: any): Promise<a
   }
 }
 
-export async function compareVersionsResolver(payload: any): Promise<any> {
-  const actor = payload.submittedBy ?? "system";
+export async function compareVersionsResolver(payload: any, ctx?: any): Promise<any> {
   try {
+    const actor = requireHuman(ctx ?? payload?.context, "compare contract versions");
     return await runMutation(payload.contractId, actor, async ({ uow }) => {
       const prior = await uow.getVersion(payload.priorVersionId);
       const next = await uow.getVersion(payload.newVersionId);
@@ -313,6 +354,20 @@ export async function compareVersionsResolver(payload: any): Promise<any> {
   }
 }
 
+export async function getAmendmentImpactResolver(payload: any): Promise<any> {
+  try {
+    return await runRead(async ({ uow, jira }) =>
+      getAmendmentImpact(payload.impactId, uow, {
+        getIssue: async (key: string) => {
+          const issue = await jira.getIssue(key);
+          return issue ? { key: issue.key, status: issue.status } : null;
+        },
+      })
+    );
+  } catch (err) {
+    return toFailure(err);
+  }
+}
 
 export async function amendmentDecisionResolver(payload: any, ctx?: any): Promise<any> {
   try {
@@ -344,24 +399,48 @@ export async function amendmentDecisionResolver(payload: any, ctx?: any): Promis
   }
 }
 
-export async function getAmendmentImpactResolver(payload: any): Promise<any> {
+
+export async function remapControlResolver(payload: any, ctx?: any): Promise<any> {
   try {
-    return await runRead(async ({ uow, jira }) =>
-      getAmendmentImpact(payload.impactId, uow, {
-        getIssue: async (key: string) => {
-          const issue = await jira.getIssue(key);
-          return issue ? { key: issue.key, status: issue.status } : null;
+    const actor = requireHuman(ctx ?? payload?.context, "remap an amendment");
+    const controlId = payload.controlId;
+    if (!controlId) throw new Error("controlId is required");
+
+    let contractId = payload.contractId;
+    if (!contractId) {
+      const reader = buildStore().begin();
+      const control = await reader.findControlAnywhere(controlId);
+      if (!control) throw new Error(`Control ${controlId} not found`);
+      contractId = control.contractId;
+    }
+
+    return await runMutation(contractId, actor, async ({ uow }) =>
+      remapControlAmendment(
+        {
+          controlId,
+          sourceQuote: payload.sourceQuote,
+          requiredAction: payload.requiredAction,
+          acceptanceCriteria: payload.acceptanceCriteria,
+          ...(payload.deadline !== undefined ? { deadline: payload.deadline } : {}),
+          triggerOrCondition: payload.triggerOrCondition,
+          requiredEvidence: payload.requiredEvidence,
+          clauseIdentifier: payload.clauseIdentifier,
+          sourceClause: payload.sourceClause,
+          sourceVersion: payload.sourceVersion,
+          approvalScope: payload.approvalScope,
         },
-      })
+        uow,
+        actor
+      )
     );
   } catch (err) {
     return toFailure(err);
   }
 }
 
-export async function createRemediationResolver(payload: any): Promise<any> {
-  const actor = payload.actor ?? "system";
+export async function createRemediationResolver(payload: any, ctx?: any): Promise<any> {
   try {
+    const actor = requireHuman(ctx ?? payload?.context, "create remediation");
     return await runMutation(payload.contractId, actor, async ({ uow, jira }) => {
       const control = await uow.findControlAnywhere(payload.controlId);
       if (!control) {
@@ -553,10 +632,12 @@ export async function getAuditTrailResolver(payload: any): Promise<any> {
 
 export const resolvers = {
   registerContractResolver,
+  registerAmendmentResolver,
   extractControlsResolver,
   reviewControlsResolver,
   compareVersionsResolver,
   amendmentDecisionResolver,
+  remapControlResolver,
   getAmendmentImpactResolver,
   createRemediationResolver,
   submitEvidenceResolver,

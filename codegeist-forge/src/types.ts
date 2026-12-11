@@ -46,6 +46,7 @@ export enum ControlStatus {
   SUPERSEDED = "SUPERSEDED",
   VERIFIED = "VERIFIED",
   REVOKED = "REVOKED",
+  REQUIRES_MAPPING_REVIEW = "REQUIRES_MAPPING_REVIEW",
 }
 
 export enum ObligationType {
@@ -155,6 +156,16 @@ export interface Deadline {
   recurring?: boolean;
 }
 
+export type RecompilationState = "RECOMPILED" | "RECOMPILATION_FAILED" | "REQUIRES_MAPPING_REVIEW";
+
+export interface PendingRecompilation {
+  targetSourceVersion: string;
+  targetSourceClause: string;
+  targetClauseIdentifier?: string;
+  targetClauseOriginalText?: string;
+  reason: string;
+}
+
 export interface Control {
   controlId: string;
   contractId: string;
@@ -182,6 +193,11 @@ export interface Control {
   supersededBy?: string; // controlId of replacement control
   supersedes?: string; // controlId of replaced control
   amendmentImpactId?: string; // the amendment that last impacted this control
+  /** Whether the amended obligation was successfully mapped. Failed mapping fails closed. */
+  recompilationState?: RecompilationState;
+  recompilationError?: string;
+  /** Target clause/version to remap to when automatic re-extraction failed. */
+  pendingRecompilation?: PendingRecompilation;
 }
 
 export enum CriterionAssessment {
@@ -215,6 +231,23 @@ export interface HumanApproval {
   approvalScope: string;
 }
 
+export interface EvidenceVerificationSnapshot {
+  contractId: string;
+  contractVersion: string; // contract version against which evidence was verified
+  sourceVersion: string;
+  sourceClause: string;
+  clauseIdentifier?: string;
+  sourceQuote: string;
+  requiredAction: string;
+  acceptanceCriteria: string[];
+  triggerOrCondition?: string;
+  deadline?: Deadline;
+  verificationTimestamp: ISODateString;
+  reviewer: string;
+  evidenceContentHash?: string;
+  humanApproval?: HumanApproval;
+}
+
 export interface Evidence {
   evidenceId: string;
   controlId: string;
@@ -245,6 +278,8 @@ export interface Evidence {
   invalidationReason?: string;
   /** The amendment impact that invalidated this evidence. */
   invalidatedByImpactId?: string;
+  /** What was true when evidence was verified; never rewritten on amendment. */
+  verificationSnapshot?: EvidenceVerificationSnapshot;
 }
 
 export interface AmendmentImpact {
@@ -384,6 +419,19 @@ export interface GenerateAuditReceiptResult {
   reason: string;
   amendmentHistory: AmendmentImpact[];
   pdfReference?: string;
+  /** `CURRENT_COMPLIANCE` or accurately labelled `HISTORICAL`. */
+  receiptMode: "CURRENT_COMPLIANCE" | "HISTORICAL";
+  /** True only when the evidence currently proves the currently applicable obligation. */
+  currentCompliance: boolean;
+  historicalValidity: "VALID" | "STALE" | "SUPERSEDED";
+  clauseIdentifier?: string;
+  sourceQuote?: string;
+  originalRequiredAction?: string;
+  originalAcceptanceCriteria?: string[];
+  evidenceContentHash?: string;
+  criterionAssessments?: CriterionVerification[];
+  invalidationReason?: string;
+  invalidatedByImpactId?: string;
 }
 
 /* ------------------------------------------------------------------ */

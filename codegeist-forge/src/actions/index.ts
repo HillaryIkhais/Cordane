@@ -28,8 +28,8 @@ export type { ExtractControlsOptions, ObligationProposal } from "./extract-actio
 export { reviewControls } from "./review-actions";
 export type { ReviewControlInput } from "./review-actions";
 
-export { compareContractVersions, getAmendmentImpact, classifyChange, recordAmendmentDecision } from "./version-actions";
-export type { CompareVersionsInput, AmendmentDecisionInput } from "./version-actions";
+export { compareContractVersions, getAmendmentImpact, classifyChange, recordAmendmentDecision, remapControlAmendment, registerAmendment } from "./version-actions";
+export type { CompareVersionsInput, AmendmentDecisionInput, RemapControlAmendmentInput } from "./version-actions";
 
 export { createRemediationIssue, buildSummary } from "./jira-actions";
 export type { CreateRemediationIssueInput, RemediationJira } from "./jira-actions";

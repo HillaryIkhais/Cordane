@@ -301,16 +301,19 @@ export async function verifyControlEvidence(
   if (!evidence.evidenceReference || evidence.evidenceReference.trim().length === 0) {
     outcome = VerificationOutcome.INSUFFICIENT_EVIDENCE;
     reason = "No evidence reference provided";
+  } else if (control.recompilationState === "REQUIRES_MAPPING_REVIEW" || control.recompilationState === "RECOMPILATION_FAILED") {
+    outcome = VerificationOutcome.REQUIRES_HUMAN_REVIEW;
+    reason =
+      `Control ${control.controlId} amendment recompilation failed or is incomplete (` +
+      `${control.recompilationState}); the new obligation, source quotation, deadline and acceptance ` +
+      `criteria must be explicitly remapped and reviewed before evidence can be verified against the new version. ` +
+      `${control.recompilationError ?? ""}`;
   } else if (evidence.controlId !== control.controlId) {
     outcome = VerificationOutcome.REJECTED;
     reason = `Evidence is attached to control ${evidence.controlId}, not ${control.controlId}`;
-  } else if (evidence.contractVersion !== currentContractVersion) {
-    outcome = VerificationOutcome.STALE;
-    reason = `Evidence was submitted against version ${evidence.contractVersion} but the contract is at version ${currentContractVersion}`;
-    evidence.historicalValidity = EvidenceValidity.STALE;
   } else if (evidence.contractVersion !== control.sourceVersion) {
     outcome = VerificationOutcome.STALE;
-    reason = `Evidence is for contract version ${evidence.contractVersion} but control ${control.controlId} is at version ${control.sourceVersion}`;
+    reason = `Evidence was submitted against version ${evidence.contractVersion} but the control applies to version ${control.sourceVersion}`;
     evidence.historicalValidity = EvidenceValidity.STALE;
   } else if (control.status === ControlStatus.SUPERSEDED || control.status === ControlStatus.STALE) {
     outcome = VerificationOutcome.STALE;
@@ -403,7 +406,7 @@ export async function verifyControlEvidence(
             const approved =
               approval?.decision === "APPROVED" &&
               !!approval.approvedBy &&
-              approval.contractVersion === currentContractVersion &&
+              approval.contractVersion === evidence.contractVersion &&
               approval.evidenceContentHash === sha256Content(evidenceText) &&
               !!approval.approvedAt;
             if (!approved) {
@@ -417,7 +420,7 @@ export async function verifyControlEvidence(
               reason =
                 `All ${criteria.length} mandatory criteria are supported by grounded excerpts; ` +
                 `human approval recorded by ${approval!.approvedBy} at ${approval!.approvedAt}. ` +
-                `Control ${control.controlId} verified at version ${currentContractVersion}.`;
+                `Control ${control.controlId} verified at version ${evidence.contractVersion}.`;
             }
           } else {
             outcome = VerificationOutcome.VERIFIED;
@@ -439,6 +442,24 @@ export async function verifyControlEvidence(
   evidence.reviewer = input.reviewer;
   evidence.reviewedAt = timestamp;
   evidence.criterionAssessments = criterionAssessments;
+  if (finalOutcome === VerificationOutcome.VERIFIED) {
+    evidence.verificationSnapshot = {
+      contractId: control.contractId,
+      contractVersion: evidence.contractVersion,
+      sourceVersion: control.sourceVersion,
+      sourceClause: control.sourceClause,
+      clauseIdentifier: control.clauseIdentifier,
+      sourceQuote: control.sourceQuote,
+      requiredAction: control.requiredAction,
+      acceptanceCriteria: control.acceptanceCriteria.slice(),
+      triggerOrCondition: control.triggerOrCondition,
+      deadline: control.deadline ? { ...control.deadline } : undefined,
+      verificationTimestamp: timestamp,
+      reviewer: input.reviewer,
+      evidenceContentHash: evidence.contentHash ?? (evidence.evidenceContent ? sha256Content(evidence.evidenceContent) : undefined),
+      humanApproval: evidence.humanApproval ? { ...evidence.humanApproval } : undefined,
+    };
+  }
   await uow.appendEvidence(control.contractId, evidence);
 
   if (finalOutcome === VerificationOutcome.VERIFIED) control.status = ControlStatus.VERIFIED;
@@ -496,9 +517,6 @@ export async function approveControlVerification(
   if (!control) throw new Error(`Control ${evidence.controlId} not found`);
 
   const timestamp = now();
-  const contract = await uow.getContract(control.contractId);
-  const currentContractVersion = contract?.currentVersion ?? control.sourceVersion;
-
   const contentHash = evidence.contentHash ?? (evidence.evidenceContent ? sha256Content(evidence.evidenceContent) : "");
   if (!contentHash) {
     throw new Error("Cannot approve verification without readable evidence content");
@@ -508,7 +526,7 @@ export async function approveControlVerification(
     approvedBy: actor,
     approvedAt: timestamp,
     decision: "APPROVED",
-    contractVersion: currentContractVersion,
+    contractVersion: evidence.contractVersion,
     evidenceContentHash: contentHash,
     approvalScope: input.approvalScope ?? "criterion-level review of submitted evidence against current acceptance criteria",
   };
@@ -520,7 +538,7 @@ export async function approveControlVerification(
       controlId: control.controlId,
       decision: "APPROVED",
       evidenceContentHash: contentHash,
-      contractVersion: currentContractVersion,
+      contractVersion: evidence.contractVersion,
       approvalScope: evidence.humanApproval.approvalScope,
     }, timestamp)
   );

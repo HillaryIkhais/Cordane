@@ -22,6 +22,7 @@ import {
   reviewControlsResolver,
   compareVersionsResolver,
   amendmentDecisionResolver,
+  remapControlResolver,
   getAmendmentImpactResolver,
   createRemediationResolver,
   submitEvidenceResolver,
@@ -38,6 +39,7 @@ export {
   reviewControlsResolver,
   compareVersionsResolver,
   amendmentDecisionResolver,
+  remapControlResolver,
   getAmendmentImpactResolver,
   createRemediationResolver,
   submitEvidenceResolver,
@@ -104,10 +106,8 @@ resolver.define("reviewControlsResolver", async (req: InvocationRequest) => {
 
 resolver.define("compareVersionsResolver", async (req: InvocationRequest) => {
   const payload = payloadOf(req);
-  return compareVersionsResolver({
-    ...payload,
-    submittedBy: payload.submittedBy ?? accountId(req) ?? "system",
-  });
+  const { submittedBy: _clientSubmittedBy, actor: _a, reviewer: _r, createdBy: _c, ...rest } = payload;
+  return compareVersionsResolver(rest, contextOf(req)); // actor = authenticated accountId
 });
 
 resolver.define("amendmentDecisionResolver", async (req: InvocationRequest) => {
@@ -116,16 +116,20 @@ resolver.define("amendmentDecisionResolver", async (req: InvocationRequest) => {
   return amendmentDecisionResolver(rest, contextOf(req));
 });
 
+resolver.define("remapControlResolver", async (req: InvocationRequest) => {
+  const payload = payloadOf(req);
+  const { mappedBy: _m, approvedBy: _a, reviewer: _r, ...rest } = payload; // identity server-derived
+  return remapControlResolver(rest, contextOf(req));
+});
+
 resolver.define("getAmendmentImpactResolver", async (req: InvocationRequest) =>
   getAmendmentImpactResolver(payloadOf(req))
 );
 
 resolver.define("createRemediationResolver", async (req: InvocationRequest) => {
   const payload = payloadOf(req);
-  return createRemediationResolver({
-    ...payload,
-    actor: payload.actor ?? accountId(req) ?? "system",
-  });
+  const { actor: _clientActor, submitter: _s, reviewer: _r, createdBy: _c, ...rest } = payload;
+  return createRemediationResolver(rest, contextOf(req)); // actor = authenticated accountId
 });
 
 resolver.define("submitEvidenceResolver", async (req: InvocationRequest) => {

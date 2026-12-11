@@ -53,6 +53,7 @@ export const ACTIONS = {
   VERIFY_EVIDENCE: "verifyEvidenceResolver",
   APPROVE_VERIFICATION: "approveVerificationResolver",
   AMENDMENT_DECISION: "amendmentDecisionResolver",
+  REMAP_CONTROL: "remapControlResolver",
   GET_CONTROL_STATUS: "getControlStatusResolver",
   GENERATE_AUDIT_RECEIPT: "generateAuditReceiptResolver",
 } as const;

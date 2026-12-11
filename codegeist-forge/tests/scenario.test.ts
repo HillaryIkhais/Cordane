@@ -792,3 +792,22 @@ describe("end-to-end: transaction behaviour", () => {
     );
   });
 });
+describe("review controls requires actual findings", () => {
+  test("empty specialistFindings cannot approve a LOW-risk control", async () => {
+    const scenario = await buildScenario();
+    const control = scenario.controls.find((c) => c.riskLevel === "LOW") ?? scenario.controls[0];
+    // reset status to a reviewable state
+    let prep = scenario.store.begin();
+    const ctrl = await prep.findControlAnywhere(control.controlId);
+    if (ctrl) { ctrl.status = ControlStatus.REQUIRES_REVIEW; await prep.upsertControl(ctrl.contractId, ctrl); await prep.commit(); }
+
+    const u = scenario.store.begin();
+    const result = await reviewControls({ controlId: control.controlId, specialistFindings: [], reviewer: "alice", autoApproveLowRisk: true }, u, "alice");
+    await u.commit();
+    assert.equal(result.decisionRecord.adjudicationResult, VerificationOutcome.REQUIRES_HUMAN_REVIEW);
+    assert.notEqual(result.decisionRecord.adjudicationReason.includes("No specialist findings"), false);
+    const after = await scenario.store.begin().findControlAnywhere(control.controlId);
+    assert.equal(after?.status, ControlStatus.REQUIRES_REVIEW);
+  });
+});
+

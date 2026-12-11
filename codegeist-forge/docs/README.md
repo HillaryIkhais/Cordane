@@ -164,7 +164,7 @@ cd codegeist-forge
 
 npm install
 npm run typecheck    # passes clean
-npm test             # 57 tests, all passing
+npm test             # 65 tests, all passing
 
 cd frontend
 npm install

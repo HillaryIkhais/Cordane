@@ -142,32 +142,97 @@ export async function generateAuditReceipt(
   uow: UnitOfWork
 ): Promise<GenerateAuditReceiptResult> {
   const control = await uow.findControlAnywhere(controlId);
-  if (!control) {
-    throw new Error(`Control ${controlId} not found`);
-  }
+  if (!control) throw new Error(`Control ${controlId} not found`);
 
   const evidence = (await uow.listEvidenceByContract(control.contractId)).find(
     (e) => e.evidenceId === evidenceId
   );
-  if (!evidence) {
-    throw new Error(`Evidence ${evidenceId} not found`);
+  if (!evidence) throw new Error(`Evidence ${evidenceId} not found`);
+  if (evidence.controlId !== control.controlId) throw new Error("Evidence does not belong to this control");
+
+  // Nothing but evidence that WAS verified can receive a receipt. A rejected,
+  // insufficient, stale-submission or never-reviewed record is not a
+  // verification result. `historicalValidity` may subsequently have changed.
+  if (evidence.verificationOutcome !== "VERIFIED") {
+    throw new Error(
+      `Cannot generate audit receipt: evidence outcome is ${evidence.verificationOutcome}, not VERIFIED. No receipt claims unverified compliance.`
+    );
+  }
+  if (!evidence.reviewer || evidence.reviewer === "system" || evidence.reviewer.trim().length === 0) {
+    throw new Error("Cannot generate audit receipt without an authenticated human reviewer");
+  }
+  if (!evidence.reviewedAt) throw new Error("Cannot generate audit receipt without a verification timestamp");
+  if (!evidence.verificationSnapshot) {
+    throw new Error("Cannot generate audit receipt without a preserved verification snapshot; nothing is reconstructed falsely.");
+  }
+  if (evidence.contentHash && evidence.evidenceContent && evidence.contentHash !== sha256Content(evidence.evidenceContent)) {
+    throw new Error("Cannot generate audit receipt: stored evidence content does not match its recorded hash");
   }
 
+  const snapshot = evidence.verificationSnapshot;
   const amendmentHistory = await uow.listAmendmentImpactsByContract(control.contractId);
+  const historicalValidity = evidence.historicalValidity;
+  const snapshotSourceClause = snapshot.clauseIdentifier ?? snapshot.sourceClause;
+
+  // CURRENT COMPLIANCE requires every currently applicable check to hold.
+  const impact = control.amendmentImpactId
+    ? amendmentHistory.find((i) => i.impactId === control.amendmentImpactId && i.affectedControls.includes(control.controlId))
+    : undefined;
+  const amendmentClear = !impact?.humanDecisionRequired || impact.humanDecision === "APPROVED";
+  const amendmentRejected = impact?.humanDecision === "REJECTED";
+  const contentHashMatches =
+    !!evidence.contentHash && !!evidence.evidenceContent && evidence.contentHash === sha256Content(evidence.evidenceContent);
+
+  // Evaluate without mixing trailing boolean operators.
+  const currentComplianceSafe =
+    evidence.verificationOutcome === "VERIFIED" &&
+    historicalValidity === "VALID" &&
+    evidence.contractVersion === control.sourceVersion &&
+    snapshot.contractVersion === evidence.contractVersion &&
+    snapshot.sourceVersion === control.sourceVersion &&
+    snapshot.sourceClause === control.sourceClause &&
+    snapshot.sourceQuote === control.sourceQuote &&
+    snapshot.requiredAction === control.requiredAction &&
+    snapshot.acceptanceCriteria.join("\u0000") === control.acceptanceCriteria.join("\u0000") &&
+    control.status === "VERIFIED" &&
+    (!control.recompilationState || control.recompilationState === "RECOMPILED") &&
+    amendmentClear &&
+    !amendmentRejected &&
+    contentHashMatches;
+
+  const receiptMode = currentComplianceSafe ? "CURRENT_COMPLIANCE" : "HISTORICAL";
 
   return {
     receiptId: `RECEIPT-${controlId}-${evidence.evidenceId.slice(0, 8)}`,
     contractId: control.contractId,
-    contractVersion: control.sourceVersion,
+    contractVersion: snapshot.contractVersion || evidence.contractVersion,
     controlId: control.controlId,
-    sourceClause: control.clauseIdentifier ?? control.sourceClause,
+    sourceClause: snapshotSourceClause,
     evidenceReferences: [evidence.evidenceReference],
     verificationOutcome: evidence.verificationOutcome,
-    verificationTimestamp: evidence.reviewedAt ?? evidence.submittedAt,
-    reviewer: evidence.reviewer ?? "system",
+    verificationTimestamp: snapshot.verificationTimestamp || evidence.reviewedAt || evidence.submittedAt,
+    reviewer: snapshot.reviewer || evidence.reviewer,
     reason: evidence.reason,
     amendmentHistory,
+    receiptMode,
+    currentCompliance: currentComplianceSafe,
+    historicalValidity,
+    clauseIdentifier: snapshot.clauseIdentifier,
+    sourceQuote: snapshot.sourceQuote,
+    originalRequiredAction: snapshot.requiredAction,
+    originalAcceptanceCriteria: snapshot.acceptanceCriteria.slice(),
+    evidenceContentHash: evidence.contentHash ?? snapshot.evidenceContentHash,
+    criterionAssessments: evidence.criterionAssessments ? evidence.criterionAssessments.slice() : undefined,
+    invalidationReason: evidence.invalidationReason,
+    invalidatedByImpactId: evidence.invalidatedByImpactId,
   };
+}
+
+// Re-export for callers that want content verification in receipts.
+function sha256Content(text: string): string {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const { createHash } = require("node:crypto") as typeof import("node:crypto");
+  return createHash("sha256").update(text, "utf8").digest("hex");
 }
 
 /** Read a contract record by id. */

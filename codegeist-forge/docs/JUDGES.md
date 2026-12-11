@@ -18,13 +18,13 @@ npm test
 Expected output:
 
 ```
-# tests 57
-# suites 14
-# pass 57
+# tests 65
+# suites 19
+# pass 65
 # fail 0
 ```
 
-Those 57 tests are the product's real evidence. They are not smoke tests.
+Those 65 tests are the product's real evidence. They are not smoke tests.
 `tests/scenario.test.ts` runs the complete journey — register → extract →
 review → submit evidence → verify → amend → impact — against the shared
 action layer, and `tests/atomicity.test.ts` injects a failure at every

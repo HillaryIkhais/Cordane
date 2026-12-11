@@ -62,6 +62,14 @@ export async function reviewControls(
   let requiresHumanReview = false;
   const reasons: string[] = [];
 
+  // Hard constraint 0: no findings means no review. An empty specialist set
+  // can never silently become consensus / auto-approval.
+  if (input.specialistFindings.length === 0) {
+    conflicts.push("No specialist findings were supplied");
+    requiresHumanReview = true;
+    reasons.push("No specialist findings; cannot conclude review or approve");
+  }
+
   // Hard constraint 1: any ambiguity concern.
   for (const f of input.specialistFindings) {
     if (f.concern) {

@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { MemoryBackend } from "../src/kvs/backend";
 import { CordaneStore } from "../src/kvs/store";
 import { registerContract } from "../src/actions/contract-actions";
-import { compareContractVersions, recordAmendmentDecision } from "../src/actions/version-actions";
+import { compareContractVersions, recordAmendmentDecision, remapControlAmendment } from "../src/actions/version-actions";
 import { ChangeClassification, RiskLevel, type Control, type Clause } from "../src/types";
 
 const V1 = `8.2 Supplier shall notify Customer of a security incident within 48 hours.
@@ -226,5 +226,74 @@ describe("recordAmendmentDecision", () => {
     const s = await setup();
     const u = s.store.begin();
     await assert.rejects(() => recordAmendmentDecision({ impactId: "x", decision: "APPROVED" }, u, ""), /authenticated human identity/i);
+  });
+});
+
+
+describe("remapControlAmendment", () => {
+  test("failed recompilation can be explicitly remapped with grounded quote + new criteria; old mapping is not reused", async () => {
+    const s = await setup();
+    // Create failed recompilation
+    let u = s.store.begin();
+    await compareContractVersions(
+      {
+        contractId: s.contractId, priorVersion: s.priorVersion, newVersion: s.newVersion,
+        priorClauses: s.clausesV1, newClauses: s.clausesV2, submittedBy: "alice",
+        classify: async (oldText, newText) => oldText.includes("48 hours") && newText.includes("24 hours") ? ChangeClassification.CHANGES_DEADLINE_OR_TRIGGER : ChangeClassification.NO_MATERIAL_EFFECT,
+        reExtract: async () => undefined,
+      }, u, "alice"
+    );
+    await u.commit();
+
+    let c = await s.store.begin().findControlAnywhere(s.control.controlId);
+    assert.equal(c?.recompilationState, "REQUIRES_MAPPING_REVIEW");
+    // Old source + criteria were not moved to V2.
+    assert.equal(c?.sourceVersion, "v1");
+    assert.match(c?.requiredAction ?? "", /48 hours/);
+    assert.ok(c?.acceptanceCriteria.some((x) => x.includes("48 hours")));
+    assert.equal(c?.deadline?.value, 48);
+
+    let r = s.store.begin();
+    await remapControlAmendment(
+      {
+        controlId: s.control.controlId,
+        sourceQuote: "24 hours", // verbatim substring of amended clause
+        requiredAction: "Notify Customer within 24 hours",
+        acceptanceCriteria: ["Notification occurs within 24 hours."],
+        deadline: { value: 24, unit: "hours" },
+      }, r, "alice"
+    );
+    await r.commit();
+
+    c = await s.store.begin().findControlAnywhere(s.control.controlId);
+    assert.equal(c?.recompilationState, "RECOMPILED");
+    assert.equal(c?.sourceVersion, "v2");
+    assert.equal(c?.deadline?.value, 24);
+    assert.match(c?.requiredAction ?? "", /24 hours/);
+    assert.deepEqual(c?.acceptanceCriteria, ["Notification occurs within 24 hours."]);
+    assert.ok(!c?.acceptanceCriteria.some((x) => x.includes("48 hours")), "old criteria not retained");
+
+    // historical V1 + original impact `previousControlDefinitions` intact
+    let impacts = await s.store.begin().listAmendmentImpactsByContract(s.contractId);
+    const impact = impacts.find((i) => i.affectedControls.includes(s.control.controlId))!;
+    assert.equal(impact.previousControlDefinitions?.[s.control.controlId]?.deadline?.value, 48);
+    const originalQuote = impact.previousControlDefinitions?.[s.control.controlId]?.sourceQuote;
+    assert.match(originalQuote ?? "", /48 hours/);
+  });
+
+  test("remap rejects ungrounded quote, missing criteria, unauthenticated actor, old criteria retention", async () => {
+    const s = await setup();
+    let u = s.store.begin();
+    await compareContractVersions(
+      { contractId: s.contractId, priorVersion: s.priorVersion, newVersion: s.newVersion, priorClauses: s.clausesV1, newClauses: s.clausesV2, submittedBy: "alice", classify: async (o,n)=>o.includes("48 hours")&&n.includes("24 hours")?ChangeClassification.CHANGES_DEADLINE_OR_TRIGGER:ChangeClassification.NO_MATERIAL_EFFECT, reExtract: async () => undefined }, u, "alice"
+    );
+    await u.commit();
+
+    let r1 = s.store.begin();
+    await assert.rejects(() => remapControlAmendment({ controlId: s.control.controlId, sourceQuote: "not in clause", requiredAction: "x", acceptanceCriteria: ["x"] }, r1, "alice"), /verbatim/i);
+    let r2 = s.store.begin();
+    await assert.rejects(() => remapControlAmendment({ controlId: s.control.controlId, sourceQuote: "24 hours", requiredAction: "x", acceptanceCriteria: [] }, r2, "alice"), /acceptanceCriteria/i);
+    let r3 = s.store.begin();
+    await assert.rejects(() => remapControlAmendment({ controlId: s.control.controlId, sourceQuote: "24 hours", requiredAction: "x", acceptanceCriteria: ["x"] }, r3, ""), /authenticated human/i);
   });
 });
