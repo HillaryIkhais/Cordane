@@ -46,7 +46,7 @@ export function sha256Hex(text: string): string {
 /**
  * Segment a contract into clauses.
  *
- * Clause segmentation is deterministic and does not use the LLM: it finds
+ * Clause segmentation is deterministic and uses no model inference: it finds
  * numbered headings and splits on them. Every clause keeps the exact source
  * text and a character anchor so a quote can be located back in the document.
  */

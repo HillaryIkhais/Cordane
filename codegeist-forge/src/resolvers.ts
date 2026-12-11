@@ -37,6 +37,7 @@ import {
 } from "./actions";
 import { CordaneStore, type UnitOfWork } from "./kvs/store";
 import { EvidenceType, type SpecialistFinding } from "./types";
+import type { ObligationProposal } from "./actions/extract-actions";
 import { ForgeBackend, RevisionConflictError, StorageLimitError } from "./kvs/backend";
 import { ForgeJira, type JiraService } from "./jira";
 
@@ -262,7 +263,27 @@ export async function extractControlsResolver(payload: any, ctx?: any): Promise<
         throw new Error(`Version ${payload.versionId} not found`);
       }
       const clauses = await uow.listClausesByVersion(version.versionId);
-      return extractControls(version, clauses, uow, actor);
+
+      if (payload.confirmedProposals === undefined) {
+        // With no paid model or heuristic inference, extraction requires an
+        // explicitly human-confirmed structured result. Fail truthfully.
+        return extractControls(version, clauses, uow, actor);
+      }
+      if (payload.humanConfirmedStructuredResult !== true) {
+        throw new Error("humanConfirmedStructuredResult=true is required; an agent cannot invent or silently confirm contractual obligations");
+      }
+      let suppliedProposals = payload.confirmedProposals;
+      if (typeof suppliedProposals === "string") {
+        try { suppliedProposals = JSON.parse(suppliedProposals); }
+        catch (err: any) { throw new Error(`confirmedProposals is not valid JSON: ${err?.message ?? String(err)}`); }
+      }
+      if (!Array.isArray(suppliedProposals)) {
+        throw new Error("confirmedProposals must be an array or JSON-encoded array of human-confirmed structured obligations");
+      }
+      const confirmedProposals = suppliedProposals as ObligationProposal[];
+      return extractControls(version, clauses, uow, actor, {
+        propose: async () => ({ ok: true, obligations: confirmedProposals }),
+      });
     });
   } catch (err) {
     return toFailure(err);
@@ -492,6 +513,8 @@ export async function submitEvidenceResolver(payload: any, ctx?: any): Promise<a
           contractVersion: payload.contractVersion,
           evidenceContent: payload.evidenceContent,
           contentType: payload.contentType,
+          evidenceScope: payload.evidenceScope,
+          evidenceSource: payload.evidenceSource ?? payload.evidenceReference,
         },
         uow,
         actor

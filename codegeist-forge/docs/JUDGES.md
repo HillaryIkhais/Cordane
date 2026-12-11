@@ -99,17 +99,18 @@ This is the table that matters most. It says exactly what is real.
 | Contract version comparison | `src/actions/version-actions.ts`, one clause at a time | ✅ Real |
 | Impact propagation scoped to changed clauses | Unchanged clauses are not changes; unaffected controls are recorded as evaluated with a reason | ✅ Real |
 | Deadline-change invalidation | Prior proof is stale because it was verified against the old deadline; the reason says so | ✅ Real |
-| Content-aware evidence verification distinct from Jira DONE | Actual readable evidence content is assessed per mandatory criterion; every SUPPORTED result needs a verbatim excerpt; 48h evidence fails a 24h requirement; reference-only evidence cannot verify; Jira status is never read on Cordane's decision path | ✅ Real |
+| Deterministic content-aware evidence verification distinct from Jira DONE | Actual readable evidence content is checked per mandatory criterion; every SUPPORTED result needs a verbatim excerpt; numeric, time-limit, date, required-field, operating-record, contradiction and ambiguity checks fail closed; 48h evidence fails a 24h requirement; reference-only evidence cannot verify; Jira status is never read on Cordane's decision path; arbitrary legal meaning is not claimed | ✅ Real |
 | Human-readable reason on every verdict | `reason` is a required field on `Evidence` and on every action result | ✅ Real |
 | High-risk human approval gate | HIGH/CRITICAL requires a recorded, authenticated human approval event for this evidence + version; caller-controlled `allowAutomatedHighRisk` no longer exists; agent cannot approve | ✅ Real |
 | Jira remediation issue creation | `create_remediation_issue` via the Forge Jira REST API, with duplicate detection | ✅ Real |
 | Audit trail | One immutable key per entry, listed by prefix query | ✅ Real |
-| Audit receipt | A derived, recomputed JSON view of the committed records | ✅ Real (JSON, **not** PDF) |
+| Evidence scope separation | `CONTROL_DESIGN`, `OPERATING_EFFECTIVENESS`, `UNSPECIFIED`; explicit `scopeOutcome`: `DESIGN_ALIGNED`, `OPERATING_EVIDENCED`, `OPERATING_GAP`, `NOT_EVIDENCED`, `NEEDS_HUMAN_REVIEW`; design alignment does not prove actual operation | ✅ Real (local) |
+| Audit receipt | A derived, recomputed JSON view; `scopeOutcome`, `currentCompliance`, `receiptMode`, `evidenceScope`, `operatingEffectivenessVerified`, source + version + clause + acceptance checks, verbatim excerpts, provenance, content hash, invalidation + amendment history; `currentCompliance=true` alone does not distinguish scope | ✅ Real (JSON, **not** PDF) |
 | Tenant isolation | Per-invocation store, no module-level tenant state, Forge's own per-installation namespacing | ✅ Real by construction |
 | Rovo agent + 10 shared-action tools | `manifest.yml` `rovo:agent`, `modules.action`, `rovo:mcp`, referencing `src/actions/`; no second implementation | ✅ Declared in the manifest (live Rovo not run) |
 | Rovo MCP tools (read-only) | `manifest.yml` `rovo:mcp` | ✅ Declared in the manifest |
 | Custom UI (issue panel, global page, project page) | `frontend/` — React + Vite, builds clean | ✅ Real |
-| Forge LLMs for extraction, classification + verification | `@forge/llm` `claude-sonnet-4-6`. The `NO_MATERIAL_EFFECT` check is a separate verification pass + deterministic checks + strict output validation; **not independent model diversity**. Failed calls are truthful, never fabricated obligations. | ✅ Real |
+| Zero-cost deterministic engine + human confirmation | No model package, no model API, no paid model. Extraction requires explicitly human-confirmed structured obligations; interpretation is not invented. Classification accepts only proven formatting-only or sole numeric-duration change; otherwise conservative remapping + human confirmation. `NO_MATERIAL_EFFECT` has independent deterministic checks + strict output validation + human verification. | ✅ Real |
 | — | | |
 | **PDF text extraction** | Pasted or `.txt` / `.md` content; registered `extractedText`. **No reliable PDF parser in this app; PDF cannot verify without reliable extraction.** | ❌ **Not built** |
 | **Signed / hash-pinned PDF receipt** | The receipt is a recomputed JSON object. **No PDF, no signing, no hash pin.** | ❌ **Not built** |
@@ -119,7 +120,7 @@ This is the table that matters most. It says exactly what is real.
 | **Teamwork Graph integration** | — | ❌ **Not built** |
 | **Marketplace listing** | The app is source-complete but **not published and not installed**. | ❌ **Not built** |
 | **Manifest schema validity** | `node scripts/validate-manifest.js` runs Atlassian's packaged `@forge/manifest` validator offline. `success: true`. This is schema + cross-reference + scope + resource + handler-file checking, not an authenticated `forge lint`. | ✅ Verified offline |
-| **Live Jira / live KVS verification** | `forge register`, `forge deploy`, `forge install`, authenticated `forge lint`, `forge tunnel`, live Jira, live KVS emulator (`forge storage local start`, Docker), live LLM calls, live Rovo were **not** run: no Atlassian credentials or site. Tests use in-memory backends modelling documented KVS semantics; Jira transport tests inject a fake transport. | ❌ **Not verified** |
+| **Live Jira / live KVS verification** | `forge register`, `forge deploy`, `forge install`, authenticated `forge lint`, `forge tunnel`, live Jira, live KVS emulator (`forge storage local start`, Docker), live Rovo were **not** run in this test run. Tests use in-memory backends modelling documented KVS semantics; Jira transport tests inject a fake transport. | ❌ **Not verified** |
 
 ---
 

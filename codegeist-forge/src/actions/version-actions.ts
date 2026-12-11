@@ -34,12 +34,9 @@ import {
 import { amendmentId, contractId as makeContractId, now } from "../id";
 import type { UnitOfWork } from "../kvs/store";
 import { auditEntry } from "../kvs/store";
-import { CordaneStore } from "../kvs/store";
-import { MemoryBackend } from "../kvs/backend";
-import { extractControls, isGrounded } from "./extract-actions";
+import { isGrounded } from "./extract-actions";
 import { registerContract, sha256Hex, type RegisterContractInput } from "./contract-actions";
-import { independentAmendmentGuard, type IndependentMaterialChangeVerifier } from "./amendment-guard";
-import { llm } from "../llm";
+import { independentAmendmentGuard, surfaceEquivalent, type IndependentMaterialChangeVerifier } from "./amendment-guard";
 
 export interface CompareVersionsInput {
   contractId: string;
@@ -53,8 +50,8 @@ export interface CompareVersionsInput {
    *
    * It exists so the PROPAGATION rule — which controls are invalidated and
    * which are deliberately left alone — can be tested deterministically
-   * against each change classification. In production the classifier is the
-   * LLM, and an LLM failure falls back to the conservative
+   * against each change classification. Production uses conservative
+   * deterministic classification; unknown changes fall back to
    * MODIFIES_REQUIREMENT rather than silently assuming "no material effect".
    */
   classify?: (oldText: string, newText: string) => Promise<ChangeClassification>;
@@ -65,44 +62,126 @@ export interface CompareVersionsInput {
   verifyNoMaterialEffect?: IndependentMaterialChangeVerifier;
   /**
    * Recompile an impacted control's obligation from the amended clause.
-   * Production uses grounded Forge-LLM extraction; tests can inject a
-   * deterministic result. `undefined` means recompilation failed conservatively
-   * (human review), never that there is no material effect.
+   * Production supports only conservative numeric remapping; explicitly
+   * human-confirmed `remapControlAmendment` is required otherwise. Tests can
+   * inject a deterministic result. `undefined` means recompilation failed
+   * conservatively (human review), never that there is no material effect.
    */
   reExtract?: (ctrl: Control, newClause: Clause, newVersion: ContractVersion) => Promise<Partial<Control> | undefined>;
 }
 
-async function reExtractControl(
+/* ------------------------------------------------------------------ */
+/* Conservative deterministic remapping                                */
+/* ------------------------------------------------------------------ */
+
+interface NumericDurationChange {
+  oldValue: number;
+  newValue: number;
+  unit: string;
+}
+
+const CLAUSE_DURATION_RE =
+  /\b(\d+(?:\.\d+)?)[\s-]*((minute|hour|day|week|month|year)s?)\b/gi;
+
+function canonicalUnit(unit: string): string {
+  return unit.toLowerCase().replace(/s$/, "");
+}
+
+function numericDurationChange(oldText: string, newText: string): NumericDurationChange | undefined {
+  const oldMatches = [...oldText.matchAll(CLAUSE_DURATION_RE)];
+  const newMatches = [...newText.matchAll(CLAUSE_DURATION_RE)];
+  CLAUSE_DURATION_RE.lastIndex = 0;
+  if (oldMatches.length !== 1 || newMatches.length !== 1) return undefined;
+  const oldMatch = oldMatches[0];
+  const newMatch = newMatches[0];
+  const unitMatch = (oldMatch[2] ?? "").match(/(minute|hour|day|week|month|year)/i);
+  const newUnitMatch = (newMatch[2] ?? "").match(/(minute|hour|day|week|month|year)/i);
+  if (!unitMatch || !newUnitMatch || canonicalUnit(unitMatch[1]) !== canonicalUnit(newUnitMatch[1])) return undefined;
+  const oldValue = Number(oldMatch[1]);
+  const newValue = Number(newMatch[1]);
+  if (!Number.isFinite(oldValue) || !Number.isFinite(newValue) || oldValue === newValue) return undefined;
+  const oldRemainder = oldText.slice(0, oldMatch.index ?? 0) + oldText.slice((oldMatch.index ?? 0) + oldMatch[0].length);
+  const newRemainder = newText.slice(0, newMatch.index ?? 0) + newText.slice((newMatch.index ?? 0) + newMatch[0].length);
+  if (oldRemainder !== newRemainder) return undefined;
+  return { oldValue, newValue, unit: canonicalUnit(unitMatch[1]) };
+}
+
+function replaceDurationNumber(text: string, oldValue: number, newValue: number, unit: string): { value: string; changed: boolean } {
+  const escapedUnit = unit.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const re = new RegExp(`(\\b${oldValue}[\\s-]*${escapedUnit}s?\\b)`, "i");
+  const value = text.replace(re, (match) => match.replace(/^\d+(?:\.\d+)?/, String(newValue)));
+  return { value, changed: value !== text };
+}
+
+function reExtractControl(
   ctrl: Control,
   newClause: Clause,
   newVersion: ContractVersion
 ): Promise<Partial<Control> | undefined> {
-  try {
-    const scratch = new CordaneStore(new MemoryBackend()).begin();
-    const extraction = await extractControls(newVersion, [newClause], scratch, "amendment-reextraction");
-    const match =
-      extraction.controls.find((c) => c.sourceClause === newClause.clauseId) ??
-      extraction.controls.find((c) => c.clauseIdentifier === newClause.clauseIdentifier);
-    if (!match) return undefined;
+  void newVersion;
+  const clauseText = newClause.originalText;
+  const matchRe = /\b(\d+(?:\.\d+)?)[\s-]*((minute|hour|day|week|month|year)s?)\b/i;
+  const newMatch = matchRe.exec(clauseText);
+  if (!newMatch) return Promise.resolve(undefined);
+  const unitMatch = (newMatch[2] ?? "").match(/(minute|hour|day|week|month|year)/i);
+  if (!unitMatch) return Promise.resolve(undefined);
+  const newValue = Number(newMatch[1]);
+  const unit = canonicalUnit(unitMatch[1]);
+  if (!Number.isFinite(newValue)) return Promise.resolve(undefined);
 
-    // Only fields that the amended clause can legitimately change. Identity,
-    // history, Jira links, ownership overrides and review status are preserved.
-    return {
-      sourceQuote: match.sourceQuote,
-      obligationType: match.obligationType,
-      responsibleParty: match.responsibleParty,
-      requiredAction: match.requiredAction,
-      triggerOrCondition: match.triggerOrCondition,
-      deadline: match.deadline,
-      requiredEvidence: match.requiredEvidence,
-      acceptanceCriteria: match.acceptanceCriteria,
-      consequenceOfNonFulfilment: match.consequenceOfNonFulfilment,
-      riskLevel: match.riskLevel,
-      riskReason: match.riskReason,
-    };
-  } catch {
-    return undefined;
+  // Locate the former numeric value in explicitly recorded current fields.
+  let oldValue: number | undefined;
+  if (ctrl.deadline && canonicalUnit(ctrl.deadline.unit) === unit) oldValue = ctrl.deadline.value;
+  if (oldValue === undefined) {
+    const haystacks = [ctrl.sourceQuote, ctrl.requiredAction, ...ctrl.acceptanceCriteria];
+    for (const text of haystacks) {
+      const match = matchRe.exec(text);
+      if (!match) continue;
+      const matchUnit = (match[2] ?? "").match(/(minute|hour|day|week|month|year)/i);
+      if (matchUnit && canonicalUnit(matchUnit[1]) === unit) { oldValue = Number(match[1]); break; }
+    }
   }
+  if (oldValue === undefined || !Number.isFinite(oldValue) || oldValue === newValue) return Promise.resolve(undefined);
+
+  const requiredAction = replaceDurationNumber(ctrl.requiredAction, oldValue, newValue, unit).value;
+  const acceptanceReplacements = ctrl.acceptanceCriteria.map((criterion) => replaceDurationNumber(criterion, oldValue!, newValue, unit));
+  const acceptanceCriteria = acceptanceReplacements.map((r) => r.value);
+  const acceptanceChanged = acceptanceReplacements.some((r) => r.changed);
+
+  // Source quotation, required action, and mandatory criteria must ALL move
+  // coherently. If acceptance criteria do not encode the changed numeric
+  // limit, explicit human remapping is safer than partial automatic remapping.
+  if (!acceptanceChanged) return Promise.resolve(undefined);
+
+  const sourceQuote = clauseText.trim();
+  if (!isGrounded(sourceQuote, clauseText)) return Promise.resolve(undefined);
+
+  const supportedDeadlineUnits = new Set(["hours", "days", "months", "years"]);
+  const rawUnit = `${unit}s`;
+  const deadlineUnit = supportedDeadlineUnits.has(rawUnit) ? rawUnit : undefined;
+  const recompiled: Partial<Control> = {
+    sourceQuote,
+    requiredAction,
+    acceptanceCriteria: acceptanceCriteria.map((c) => c.trim()).filter((c) => c.length > 0),
+    sourceVersion: newVersion.version,
+  };
+  if (ctrl.deadline && canonicalUnit(ctrl.deadline.unit) === unit) {
+    recompiled.deadline = { ...ctrl.deadline, value: newValue };
+  } else if (deadlineUnit) {
+    // Only update a deadline when its unit was explicitly recorded or safely
+    // represented. Never invent a contractual deadline.
+  }
+  // Trigger/condition, obligation type, responsible party, provenance history,
+  // ownership, Jira links, risk and prior evidence are left to applyRecompiled
+  // to preserve; no model inference fills missing fields.
+  recompiled.triggerOrCondition = ctrl.triggerOrCondition;
+  recompiled.requiredEvidence = ctrl.requiredEvidence.slice();
+  recompiled.obligationType = ctrl.obligationType;
+  recompiled.responsibleParty = ctrl.responsibleParty;
+  recompiled.consequenceOfNonFulfilment = ctrl.consequenceOfNonFulfilment;
+  recompiled.riskLevel = ctrl.riskLevel;
+  recompiled.riskReason = ctrl.riskReason;
+  return Promise.resolve(recompiled);
 }
 
 function recompiledIsAdmissible(recompiled: Partial<Control>, newClause: Clause): recompiled is Partial<Control> & {
@@ -437,7 +516,7 @@ export async function compareContractVersions(
     let classification = await classify(oldClause?.originalText ?? "", newClause?.originalText ?? "");
     let independentReason: string | undefined;
 
-    // An LLM's NO_MATERIAL_EFFECT verdict cannot by itself establish that an
+    // A NO_MATERIAL_EFFECT verdict cannot by itself establish that an
     // amendment is safe. Run an independent obligation-delta check. If it
     // finds (or cannot rule out) a material change, route reconciliation;
     // never silently leave stale evidence valid.
@@ -803,45 +882,29 @@ export async function getAmendmentImpact(
 }
 
 /* ------------------------------------------------------------------ */
-/* LLM-backed change classification                                   */
+/* Conservative deterministic change classification                    */
 /* ------------------------------------------------------------------ */
 
+/**
+ * Classify only changes provable without contractual interpretation.
+ *
+ * - formatting-only changes are NO_MATERIAL_EFFECT;
+ * - a sole numeric duration substitution in an otherwise identical clause is
+ *   CHANGES_DEADLINE_OR_TRIGGER;
+ * - everything else is MODIFIES_REQUIREMENT for conservative remapping.
+ *
+ * Non-formatting interpretation is never silently called NO_MATERIAL_EFFECT.
+ * An authenticated human must confirm the structured remap before reliance;
+ * `remapControlAmendment` requires every mandatory element explicitly.
+ */
 export async function classifyChange(oldText: string, newText: string): Promise<ChangeClassification> {
-  const result = await llm.completeJson<{ classification: string; reason: string }>(
-    [
-      {
-        role: "system",
-        content:
-          "Classify the semantic change between an old contract clause and a new one. " +
-          "Return one of: MODIFIES_REQUIREMENT, INTRODUCES_REQUIREMENT, REMOVES_REQUIREMENT, " +
-          "CHANGES_DEADLINE_OR_TRIGGER, CHANGES_EVIDENCE_STANDARD, CHANGES_EXCEPTION_OR_CONDITION, NO_MATERIAL_EFFECT. " +
-          "Use CHANGES_DEADLINE_OR_TRIGGER when only a time period or triggering event changed but the " +
-          "underlying obligation is the same. Use NO_MATERIAL_EFFECT when the change is cosmetic.",
-      },
-      {
-        role: "user",
-        content: `OLD: ${oldText}\nNEW: ${newText}`,
-      },
-    ],
-    { temperature: 0.1, maxTokens: 300 }
-  );
+  return deterministicClassifyChange(oldText, newText);
+}
 
-  if (!result.ok) {
-    // Truthful failure: treat as needing human review, not "no effect".
-    return ChangeClassification.MODIFIES_REQUIREMENT;
-  }
-
-  const c = String(result.data.classification ?? "").toUpperCase();
-  switch (c) {
-    case "MODIFIES_REQUIREMENT": return ChangeClassification.MODIFIES_REQUIREMENT;
-    case "INTRODUCES_REQUIREMENT": return ChangeClassification.INTRODUCES_REQUIREMENT;
-    case "REMOVES_REQUIREMENT": return ChangeClassification.REMOVES_REQUIREMENT;
-    case "CHANGES_DEADLINE_OR_TRIGGER": return ChangeClassification.CHANGES_DEADLINE_OR_TRIGGER;
-    case "CHANGES_EVIDENCE_STANDARD": return ChangeClassification.CHANGES_EVIDENCE_STANDARD;
-    case "CHANGES_EXCEPTION_OR_CONDITION": return ChangeClassification.CHANGES_EXCEPTION_OR_CONDITION;
-    case "NO_MATERIAL_EFFECT": return ChangeClassification.NO_MATERIAL_EFFECT;
-    default: return ChangeClassification.MODIFIES_REQUIREMENT;
-  }
+export function deterministicClassifyChange(oldText: string, newText: string): ChangeClassification {
+  if (oldText === newText || surfaceEquivalent(oldText, newText)) return ChangeClassification.NO_MATERIAL_EFFECT;
+  if (numericDurationChange(oldText, newText)) return ChangeClassification.CHANGES_DEADLINE_OR_TRIGGER;
+  return ChangeClassification.MODIFIES_REQUIREMENT;
 }
 
 function describeImpact(classification: ChangeClassification): string {

@@ -15,6 +15,7 @@ import type {
   GenerateAuditReceiptResult,
   Contract,
   ContractSummary,
+  ScopeVerificationOutcome,
 } from "../types";
 import type { UnitOfWork } from "../kvs/store";
 
@@ -182,11 +183,20 @@ export async function generateAuditReceipt(
   const amendmentRejected = impact?.humanDecision === "REJECTED";
   const contentHashMatches =
     !!evidence.contentHash && !!evidence.evidenceContent && evidence.contentHash === sha256Content(evidence.evidenceContent);
+  const highRisk = control.riskLevel === "HIGH" || control.riskLevel === "CRITICAL";
+  const humanApprovalValid =
+    !highRisk ||
+    (evidence.humanApproval?.decision === "APPROVED" &&
+      !!evidence.humanApproval.approvedBy &&
+      !!evidence.humanApproval.approvedAt &&
+      evidence.humanApproval.contractVersion === evidence.contractVersion &&
+      evidence.humanApproval.evidenceContentHash === evidence.contentHash);
 
   // Evaluate without mixing trailing boolean operators.
   const currentComplianceSafe =
     evidence.verificationOutcome === "VERIFIED" &&
     historicalValidity === "VALID" &&
+    evidence.contentExtractionState === "COMPLETED" &&
     evidence.contractVersion === control.sourceVersion &&
     snapshot.contractVersion === evidence.contractVersion &&
     snapshot.sourceVersion === control.sourceVersion &&
@@ -194,13 +204,27 @@ export async function generateAuditReceipt(
     snapshot.sourceQuote === control.sourceQuote &&
     snapshot.requiredAction === control.requiredAction &&
     snapshot.acceptanceCriteria.join("\u0000") === control.acceptanceCriteria.join("\u0000") &&
+    snapshot.evidenceContentHash === evidence.contentHash &&
+    snapshot.evidenceReference === evidence.evidenceReference &&
+    snapshot.evidenceType === evidence.evidenceType &&
+    snapshot.submitter === evidence.submitter &&
+    snapshot.submittedAt === evidence.submittedAt &&
     control.status === "VERIFIED" &&
     (!control.recompilationState || control.recompilationState === "RECOMPILED") &&
     amendmentClear &&
     !amendmentRejected &&
-    contentHashMatches;
+    contentHashMatches &&
+    humanApprovalValid;
 
   const receiptMode = currentComplianceSafe ? "CURRENT_COMPLIANCE" : "HISTORICAL";
+  const evidenceScope = evidence.evidenceScope ?? "UNSPECIFIED";
+  const scopeOutcome: ScopeVerificationOutcome =
+    snapshot.scopeOutcome ??
+    (evidenceScope === "CONTROL_DESIGN"
+      ? "DESIGN_ALIGNED"
+      : evidenceScope === "OPERATING_EFFECTIVENESS"
+        ? "OPERATING_EVIDENCED"
+        : "NOT_EVIDENCED");
 
   return {
     receiptId: `RECEIPT-${controlId}-${evidence.evidenceId.slice(0, 8)}`,
@@ -216,9 +240,24 @@ export async function generateAuditReceipt(
     amendmentHistory,
     receiptMode,
     currentCompliance: currentComplianceSafe,
-    evidenceScope: evidence.evidenceScope ?? "UNSPECIFIED",
+    evidenceScope,
     operatingEffectivenessVerified:
-      currentComplianceSafe && evidence.evidenceScope === "OPERATING_EFFECTIVENESS",
+      currentComplianceSafe && evidenceScope === "OPERATING_EFFECTIVENESS",
+    scopeOutcome,
+    evidenceProvenance: {
+      evidenceReference: evidence.evidenceReference,
+      evidenceType: evidence.evidenceType,
+      evidenceSource: evidence.evidenceSource ?? snapshot.evidenceSource ?? evidence.evidenceReference,
+      submitter: evidence.submitter,
+      submittedAt: evidence.submittedAt,
+      contractVersion: evidence.contractVersion,
+      sourceVersion: snapshot.sourceVersion,
+      sourceClause: snapshot.sourceClause,
+      clauseIdentifier: snapshot.clauseIdentifier,
+      contentType: evidence.contentType ?? snapshot.contentType,
+      evidenceScope,
+      contentHash: evidence.contentHash ?? snapshot.evidenceContentHash,
+    },
     historicalValidity,
     clauseIdentifier: snapshot.clauseIdentifier,
     sourceQuote: snapshot.sourceQuote,

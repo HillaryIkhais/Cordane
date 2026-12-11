@@ -5,10 +5,10 @@
  * Compiles contractual obligations into clause-grounded controls.
  *
  * Grounding rule: a control may only exist if its source quote appears
- * VERBATIM in the source clause. This is enforced deterministically after the
- * LLM proposes candidates — the model proposes, the code disposes. A
- * proposed obligation whose quote cannot be found in the document is rejected
- * outright, not downgraded.
+ * VERBATIM in the source clause. This is enforced deterministically. Semantic
+ * interpretation requires explicitly human-confirmed structured proposals;
+ * this action never silently invents obligations. A proposed obligation whose
+ * quote cannot be found in the document is rejected outright, not downgraded.
  *
  * Unsupported fields (dates, amounts, consequences) are left unknown and the
  * control is flagged for human review rather than invented.
@@ -30,7 +30,6 @@ import {
 import { controlId, decisionId, now } from "../id";
 import type { UnitOfWork } from "../kvs/store";
 import { auditEntry } from "../kvs/store";
-import { llm } from "../llm";
 
 /** Below this confidence the control is flagged for human review. */
 export const LOW_CONFIDENCE_THRESHOLD = 0.6;
@@ -59,7 +58,7 @@ export function isGrounded(quote: string | undefined, clauseText: string): boole
   return c.includes(q);
 }
 
-/** A candidate obligation proposed by the model, before validation. */
+/** A candidate obligation proposed by a human-confirmed structured result. */
 export interface ObligationProposal {
   sourceClauseId?: string;
   clauseIdentifier?: string;
@@ -80,17 +79,13 @@ export interface ObligationProposal {
   sourceQuote?: string;
 }
 
-interface ExtractionResult {
-  obligations: ObligationProposal[];
-}
-
 /**
  * Options for extraction.
  *
- * `propose` overrides the model call. It exists so the GROUNDING rule — the
- * part that decides whether a control may exist at all — can be tested
- * deterministically against adversarial proposals. It is never used in
- * production, where the LLM proposes and the code disposes.
+ * `propose` supplies explicitly human-confirmed structured obligations. The
+ * action still validates clause identity, verbatim quotation, required
+ * criteria and provenance. With no `propose`, it fails closed; no paid model
+ * or heuristic fallback invents contractual meaning.
  */
 export interface ExtractControlsOptions {
   propose?: (
@@ -102,9 +97,10 @@ export interface ExtractControlsOptions {
 /**
  * Extract controls from a contract version.
  *
- * The LLM proposes candidate obligations. Every candidate is then validated
- * deterministically against the source document. The whole extraction —
- * controls, decision records, audit entry — commits as one transaction.
+ * Every human-confirmed candidate is validated deterministically against the
+ * source document. The whole extraction — controls, decision records, audit
+ * entry — commits as one transaction. Uninterpreted clauses are not converted
+ * into invented obligations.
  */
 export async function extractControls(
   version: ContractVersion,
@@ -133,7 +129,12 @@ export async function extractControls(
 
   const extraction = options.propose
     ? await options.propose(clauses, version)
-    : await extractObligationsFromClauses(clauses, version);
+    : {
+        ok: false as const,
+        error:
+          "No explicitly human-confirmed structured obligations were supplied. " +
+          "Deterministic validation cannot infer arbitrary contractual meaning; no paid model is used.",
+      };
   if (!extraction.ok) {
     // Truthful failure. Never fabricate obligations to fill the gap.
     warnings.push(`Obligation extraction failed: ${extraction.error}. No controls were created.`);
@@ -157,17 +158,21 @@ export async function extractControls(
   const clauseById = new Map(clauses.map((c) => [c.clauseId, c]));
   const timestamp = now();
 
+  const clauseByIdentifier = new Map(clauses.map((c) => [c.clauseIdentifier ?? c.clauseId, c]));
+
   for (const cand of extraction.obligations) {
-    if (!cand.sourceClauseId) {
+    const clause =
+      (cand.sourceClauseId ? clauseById.get(cand.sourceClauseId) : undefined) ??
+      (cand.clauseIdentifier ? clauseByIdentifier.get(cand.clauseIdentifier) : undefined);
+    if (!cand.sourceClauseId && !cand.clauseIdentifier) {
       warnings.push(
         `Rejected an obligation with no source clause: "${(cand.requiredAction ?? "").slice(0, 60)}"`
       );
       continue;
     }
 
-    const clause = clauseById.get(cand.sourceClauseId);
     if (!clause) {
-      warnings.push(`Rejected an obligation citing an unknown clause: ${cand.sourceClauseId}`);
+      warnings.push(`Rejected an obligation citing an unknown clause: ${cand.sourceClauseId ?? cand.clauseIdentifier}`);
       continue;
     }
 
@@ -187,10 +192,10 @@ export async function extractControls(
     const needsReview = confidence < LOW_CONFIDENCE_THRESHOLD || ambiguous || missingAcceptanceCriteria;
 
     const control: Control = {
-      controlId: controlId(version.contractId, cand.sourceClauseId, controls.length + 1),
+      controlId: controlId(version.contractId, clause.clauseId, controls.length + 1),
       contractId: version.contractId,
       sourceVersion: version.version,
-      sourceClause: cand.sourceClauseId,
+      sourceClause: clause.clauseId,
       clauseIdentifier: clause.clauseIdentifier,
       // The grounded quote itself — the excerpt that can be found verbatim in
       // the source clause. This is what the verification layer re-checks.
@@ -229,7 +234,7 @@ export async function extractControls(
     const finding: SpecialistFinding = {
       specialist: "LEGAL",
       claim: `Extracted obligation: ${control.requiredAction}`,
-      sourceReference: cand.sourceClauseId,
+      sourceReference: clause.clauseId,
       concern: ambiguous ? "Ambiguous clause language — requires legal review" : undefined,
       proposedAction: needsReview ? "Human review before approval" : "Approve control",
       unresolvedQuestions: cand.unresolvedQuestions ?? [],
@@ -291,54 +296,6 @@ export async function extractControls(
     requiresHumanReview,
     warnings,
   };
-}
-
-/* ------------------------------------------------------------------ */
-/* LLM-backed obligation extraction                                   */
-/* ------------------------------------------------------------------ */
-
-async function extractObligationsFromClauses(
-  clauses: Clause[],
-  version: ContractVersion
-): Promise<{ ok: true; obligations: ObligationProposal[] } | { ok: false; error: string }> {
-  const clauseText = clauses
-    .map((c) => `[${c.clauseIdentifier ?? c.clauseId}] ${c.originalText}`)
-    .join("\n\n");
-
-  const systemPrompt = [
-    "You are a contract analysis assistant. Extract specific contractual obligations from the clauses below.",
-    "",
-    "Rules:",
-    "- Extract only commitments that are actually stated in the text. Never invent obligations, dates, amounts, or clause references.",
-    "- For each obligation, set sourceClauseId to the EXACT clause id shown in brackets, and set sourceQuote to a verbatim excerpt copied from that clause.",
-    "- If a field cannot be determined from the text, leave it null or empty and mark ambiguous=true.",
-    "- Classify obligation_type using one of: incident_notification, security_report, subprocessor_notification, payment, penalty, liability, renewal, minimum_spend, data_handling, audit, regulatory, confidentiality, other.",
-    "- responsible_party: supplier, customer, or both.",
-    "- required_evidence: list of evidence types needed to demonstrate fulfilment.",
-    "- acceptance_criteria: concrete criteria that must be met, derived only from the clause.",
-    "- confidence: 0 to 1 based on how clearly the text supports the obligation.",
-    "- ambiguous: true if the clause language is unclear or contradictory.",
-    "",
-    'Return JSON: {"obligations": [...]}',
-  ].join("\n");
-
-  const userPrompt = `Contract version: ${version.version}\nClauses:\n${clauseText}`;
-
-  const result = await llm.completeJson<ExtractionResult>(
-    [
-      { role: "system", content: systemPrompt },
-      { role: "user", content: userPrompt },
-    ],
-    { temperature: 0.2, maxTokens: 3000 }
-  );
-
-  if (!result.ok) {
-    return { ok: false, error: result.error };
-  }
-  if (!Array.isArray(result.data?.obligations)) {
-    return { ok: false, error: "LLM response did not contain an obligations array" };
-  }
-  return { ok: true, obligations: result.data.obligations };
 }
 
 /* ------------------------------------------------------------------ */

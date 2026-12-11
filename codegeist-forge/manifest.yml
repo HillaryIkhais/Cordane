@@ -67,15 +67,6 @@ resources:
 # ------------------------------------------------------------------
 modules:
   # ---------------------------
-  # Forge LLMs
-  # ---------------------------
-  # The @forge/llm SDK refuses to run unless this module is declared.
-  llm:
-    - key: cordane-llm
-      model:
-        - claude
-
-  # ---------------------------
   # Backend functions
   # ---------------------------
   function:
@@ -222,9 +213,9 @@ modules:
       function: extract-controls
       actionVerb: CREATE
       description: >
-        Extracts clause-grounded controls from a registered contract version. A
-        control is only created if its sourceQuote appears verbatim in the
-        source clause; ungrounded proposals are rejected, not downgraded.
+        Creates clause-grounded controls from human-confirmed structured
+        obligations. No model inference. Source quotes must be verbatim;
+        ungrounded proposals are rejected. Ambiguous cases need human review.
       inputs:
         contractId:
           title: Contract ID
@@ -236,6 +227,19 @@ modules:
           type: string
           required: true
           description: The contract version to extract controls from. Required.
+        confirmedProposals:
+          title: Human-confirmed structured obligations
+          type: string
+          required: true
+          description: >
+            JSON array. Each item needs sourceClauseId or clauseIdentifier,
+            verbatim sourceQuote, requiredAction, explicit acceptanceCriteria,
+            and known fields. Human must review/correct before confirming.
+        humanConfirmedStructuredResult:
+          title: Human confirmed structured result
+          type: boolean
+          required: true
+          description: Explicit confirmation; agent cannot infer or self-confirm contractual meaning.
     - key: rovo-review-controls
       name: Review Cordane controls
       function: review-controls

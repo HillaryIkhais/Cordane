@@ -25,8 +25,8 @@ against the published SDK type definitions, not assumed.
 | Rate limits | 4000 reads/min, 4000 writes/min, requests rounded up to 10 KB | KVS and Custom Entity Store limits |
 | Namespacing | Automatic per app **and per installation** — no tenant prefix needed | KVS reference, "Partitioning" |
 | Module-level tenant state | Explicitly unsafe — can leak across tenants | Storage overview, "Tenant safety in remote storage" |
-| LLM SDK | `@forge/llm` (1.1.0) — `chat({model, messages, …})`; requires an `llm` module in the manifest | Forge LLMs API reference |
-| LLM models | `claude-sonnet-4-6` is ACTIVE and supports `temperature`; `claude-opus-5` and others reject it | Forge LLMs models, "Validation rules" |
+| Model dependency | None. No paid model package or model module. Core verification is explicitly checkable; ambiguous contractual interpretation requires human confirmation/remapping | Zero-cost deterministic architecture |
+| Model configuration | Not applicable; no model name, API key, billing, or temperature configuration | Zero-cost deterministic architecture |
 
 ## Defects found and fixed
 
@@ -67,7 +67,7 @@ Checks run offline against Atlassian's packaged schema + validators:
 - `modules.action` references from `rovo:agent` `actions` + `rovo:mcp`
   `tools` resolve; `actionVerb` values; `inputs` shape (max 10; `title`,
   `type`, `description`; type ∈ boolean|integer|number|string),
-- `modules.llm`, `rovo:agent` (`name` ≤30, `prompt`, `key`, `description`
+- `modules.action`, `rovo:agent` (`name` ≤30, `prompt`, `key`, `description`
   ≤255), `rovo:mcp` (`name` ≤30, `tools` keys, `key`),
 - `permissions.scopes` names against Atlassian's packaged scope list
   (`storage:app`, `read:jira-work`, `write:jira-work`, `read:jira-user`),

@@ -23,9 +23,10 @@ import {
 } from "../types";
 import { createHash as _createHash } from "node:crypto";
 import { evidenceId, now } from "../id";
-import { isGrounded } from "./extract-actions";
 import type { UnitOfWork } from "../kvs/store";
 import { auditEntry } from "../kvs/store";
+import { assessCriteriaDeterministic, checkOperatingEffectiveness } from "./deterministic-verifier";
+import type { ScopeVerificationOutcome } from "../types";
 
 export interface SubmitEvidenceInput {
   controlId: string;
@@ -37,6 +38,8 @@ export interface SubmitEvidenceInput {
   evidenceContent?: string;
   /** Source content type, e.g. text/plain, text/markdown. */
   contentType?: string;
+  /** Explicit source in addition to evidenceReference (document/log/system URL). */
+  evidenceSource?: string;
   /** CONTROL_DESIGN vs OPERATING_EFFECTIVENESS vs UNSPECIFIED. */
   evidenceScope?: import("../types").EvidenceScope;
 }
@@ -92,6 +95,7 @@ export async function submitControlEvidence(
       : "Only an evidence reference was submitted. Content verification is unavailable; nothing can be VERIFIED.",
     historicalValidity: EvidenceValidity.VALID,
     evidenceScope: input.evidenceScope ?? "UNSPECIFIED",
+    evidenceSource: input.evidenceSource ?? input.evidenceReference,
     ...(hasContent
       ? {
           evidenceContent: evidenceContent!,
@@ -137,9 +141,10 @@ export interface EvidenceAssessorInput {
 }
 
 /**
- * Content-aware assessor. Production uses Forge LLMs; tests inject a
- * deterministic assessor. The output is re-validated: SUPPORTED requires a
- * verbatim excerpt from evidenceText.
+ * Content-aware assessor. Production uses explicitly checkable deterministic
+ * rules; tests may inject an isolated assessor. The output is re-validated:
+ * SUPPORTED requires a verbatim excerpt from evidenceText. Unassessable or
+ * ambiguous evidence fails closed.
  */
 export type EvidenceAssessor = (
   input: EvidenceAssessorInput
@@ -196,7 +201,7 @@ function validateCriterionAssessments(
         : "No explanation was provided.";
 
     if (assessment === CriterionAssessment.SUPPORTED) {
-      if (!isGrounded(supportingExcerpt, evidenceText)) {
+      if (!supportingExcerpt || !evidenceText.includes(supportingExcerpt)) {
         return {
           criterion,
           assessment: CriterionAssessment.NOT_ASSESSED,
@@ -218,45 +223,7 @@ function validateCriterionAssessments(
   });
 }
 
-async function assessWithForgeLLM(input: EvidenceAssessorInput): Promise<CriterionAssessmentResult[]> {
-  const { llm } = await import("../llm");
-
-  const prompt = [
-    "You assess whether actual submitted evidence supports contractual acceptance criteria.",
-    "Return ONLY a JSON object, no prose. Shape:",
-    '{ "criteria": [ { "criterion": string, "assessment": "SUPPORTED" | "NOT_SUPPORTED" | "AMBIGUOUS" | "NOT_ASSESSED", "supportingExcerpt": string, "explanation": string } ] }',
-    "Rules:",
-    "- Include EVERY criterion verbatim, in order.",
-    "- SUPPORTED requires a supportingExcerpt that appears verbatim (exactly, ignoring only case/whitespace) inside the evidence. Never invent or paraphrase a quotation.",
-    "- If the evidence does not support the criterion, say NOT_SUPPORTED. If the evidence is insufficient to tell, AMBIGUOUS. If you cannot assess, NOT_ASSESSED.",
-    "- Assess substance, not keywords. e.g. evidence saying 48 hours does not support a 24-hour requirement.",
-    "- Never infer support merely because a document mentions a topic. The actual required thing must be shown.",
-    "",
-    `CONTRACTUAL REQUIREMENT:\n${input.control.requiredAction}`,
-    `SOURCE CLAUSE QUOTE:\n${input.control.sourceQuote}`,
-    `CRITERIA:\n${JSON.stringify(input.criteria, null, 2)}`,
-    `EVIDENCE REFERENCE:\n${input.evidenceReference}`,
-    `EVIDENCE CONTENT:\n${input.evidenceText}`,
-  ].join("\n");
-
-  const result = await llm.completeJson<{ criteria?: CriterionAssessmentResult[] }>(
-    [
-      { role: "system", content: "You are a careful contractual evidence reviewer. You never invent evidence or quotations." },
-      { role: "user", content: prompt },
-    ],
-    { temperature: 0, maxTokens: 4000 }
-  );
-
-  if (!result.ok) {
-    return input.criteria.map((criterion) => ({
-      criterion,
-      assessment: CriterionAssessment.NOT_ASSESSED,
-      explanation: `Evidence content assessment failed truthfully: ${result.error}`,
-    }));
-  }
-
-  return validateCriterionAssessments((result.data as any)?.criteria ?? [], input.criteria, input.evidenceText);
-}
+export { assessCriteriaDeterministic } from "./deterministic-verifier";
 
 /* ------------------------------------------------------------------ */
 /* Verification                                                        */
@@ -278,7 +245,7 @@ async function assessWithForgeLLM(input: EvidenceAssessorInput): Promise<Criteri
  *   8. HIGH/CRITICAL + no recorded human approval -> REQUIRES_HUMAN_REVIEW
  *   9. Otherwise                         -> VERIFIED
  *
- * The first failure is reported. Nothing is fabricated; LLM failure returns
+ * The first failure is reported. Nothing is fabricated; verifier errors return
  * REQUIRES_HUMAN_REVIEW / NOT_ASSESSED, never VERIFIED. A Jira issue marked
  * DONE is never consulted. A caller-supplied boolean can never bypass the
  * high-risk human approval gate; approval is a recorded event.
@@ -365,7 +332,7 @@ export async function verifyControlEvidence(
         reason = `Control ${control.controlId} has no non-empty acceptance criteria`;
       } else {
         try {
-          const assess = options.assess ?? assessWithForgeLLM;
+          const assess = options.assess ?? assessCriteriaDeterministic;
           const raw = await assess({
             control,
             evidenceText,
@@ -403,33 +370,49 @@ export async function verifyControlEvidence(
               failing.map((c) => `[${c.assessment}] ${c.criterion} — ${c.explanation}`).join(" ");
           }
         } else {
-          const requiresHuman = control.riskLevel === "HIGH" || control.riskLevel === "CRITICAL";
-          if (requiresHuman) {
-            const approval = evidence.humanApproval;
-            const approved =
-              approval?.decision === "APPROVED" &&
-              !!approval.approvedBy &&
-              approval.contractVersion === evidence.contractVersion &&
-              approval.evidenceContentHash === sha256Content(evidenceText) &&
-              !!approval.approvedAt;
-            if (!approved) {
-              outcome = VerificationOutcome.REQUIRES_HUMAN_REVIEW;
-              reason =
-                `Control ${control.controlId} is ${control.riskLevel} risk. All mandatory criteria have ` +
-                `supporting evidence, but an explicitly recorded human approval for THIS evidence and version ` +
-                `is required before it can be verified.`;
+          const evidenceScope = evidence.evidenceScope ?? "UNSPECIFIED";
+          const operating =
+            evidenceScope === "OPERATING_EFFECTIVENESS"
+              ? checkOperatingEffectiveness(control, evidenceText, criteria)
+              : undefined;
+
+          if (operating && !operating.ok) {
+            const contradictoryOrAmbiguous = operating.kind === "CONTRADICTORY";
+            outcome = contradictoryOrAmbiguous
+              ? VerificationOutcome.REQUIRES_HUMAN_REVIEW
+              : operating.kind === "PROCEDURE_ONLY"
+                ? VerificationOutcome.INSUFFICIENT_EVIDENCE
+                : VerificationOutcome.REJECTED;
+            reason = `OPERATING_EFFECTIVENESS cannot be verified: ${operating.reason}`;
+          } else {
+            const requiresHuman = control.riskLevel === "HIGH" || control.riskLevel === "CRITICAL";
+            if (requiresHuman) {
+              const approval = evidence.humanApproval;
+              const approved =
+                approval?.decision === "APPROVED" &&
+                !!approval.approvedBy &&
+                approval.contractVersion === evidence.contractVersion &&
+                approval.evidenceContentHash === sha256Content(evidenceText) &&
+                !!approval.approvedAt;
+              if (!approved) {
+                outcome = VerificationOutcome.REQUIRES_HUMAN_REVIEW;
+                reason =
+                  `Control ${control.controlId} is ${control.riskLevel} risk. All mandatory criteria have ` +
+                  `supporting evidence, but an explicitly recorded human approval for THIS evidence and version ` +
+                  `is required before it can be verified.`;
+              } else {
+                outcome = VerificationOutcome.VERIFIED;
+                reason =
+                  `All ${criteria.length} mandatory criteria are supported by grounded excerpts; ` +
+                  `human approval recorded by ${approval!.approvedBy} at ${approval!.approvedAt}. ` +
+                  `Control ${control.controlId} verified at version ${evidence.contractVersion}.`;
+              }
             } else {
               outcome = VerificationOutcome.VERIFIED;
               reason =
-                `All ${criteria.length} mandatory criteria are supported by grounded excerpts; ` +
-                `human approval recorded by ${approval!.approvedBy} at ${approval!.approvedAt}. ` +
-                `Control ${control.controlId} verified at version ${evidence.contractVersion}.`;
+                `All ${criteria.length} mandatory criteria are supported by grounded excerpts in the submitted ` +
+                `evidence. Control ${control.controlId} verified at version ${currentContractVersion}.`;
             }
-          } else {
-            outcome = VerificationOutcome.VERIFIED;
-            reason =
-              `All ${criteria.length} mandatory criteria are supported by grounded excerpts in the submitted ` +
-              `evidence. Control ${control.controlId} verified at version ${currentContractVersion}.`;
           }
         }
       }
@@ -439,6 +422,8 @@ export async function verifyControlEvidence(
   const finalOutcome = outcome ?? VerificationOutcome.REQUIRES_HUMAN_REVIEW;
   const finalReason = reason ?? "Verification could not be completed; human review required.";
   const timestamp = now();
+  const evidenceScope = evidence.evidenceScope ?? "UNSPECIFIED";
+  const scopeOutcome = deriveScopeOutcome(finalOutcome, evidenceScope, criterionAssessments);
 
   evidence.verificationOutcome = finalOutcome;
   evidence.reason = finalReason;
@@ -460,6 +445,14 @@ export async function verifyControlEvidence(
       verificationTimestamp: timestamp,
       reviewer: input.reviewer,
       evidenceContentHash: evidence.contentHash ?? (evidence.evidenceContent ? sha256Content(evidence.evidenceContent) : undefined),
+      evidenceReference: evidence.evidenceReference,
+      evidenceType: evidence.evidenceType,
+      evidenceSource: evidence.evidenceSource ?? evidence.evidenceReference,
+      submitter: evidence.submitter,
+      submittedAt: evidence.submittedAt,
+      contentType: evidence.contentType,
+      evidenceScope,
+      scopeOutcome,
       humanApproval: evidence.humanApproval ? { ...evidence.humanApproval } : undefined,
     };
   }
@@ -488,7 +481,6 @@ export async function verifyControlEvidence(
     }, timestamp)
   );
 
-  const evidenceScope = evidence.evidenceScope ?? "UNSPECIFIED";
   return {
     evidenceId: input.evidenceId,
     controlId: evidence.controlId,
@@ -498,7 +490,24 @@ export async function verifyControlEvidence(
     evidenceScope,
     operatingEffectivenessVerified:
       finalOutcome === VerificationOutcome.VERIFIED && evidenceScope === "OPERATING_EFFECTIVENESS",
+    scopeOutcome,
   };
+}
+
+function deriveScopeOutcome(
+  outcome: VerificationOutcome,
+  evidenceScope: import("../types").EvidenceScope,
+  assessments: CriterionAssessmentResult[]
+): ScopeVerificationOutcome {
+  if (outcome === VerificationOutcome.VERIFIED) {
+    if (evidenceScope === "CONTROL_DESIGN") return "DESIGN_ALIGNED";
+    if (evidenceScope === "OPERATING_EFFECTIVENESS") return "OPERATING_EVIDENCED";
+    return "NOT_EVIDENCED";
+  }
+  if (outcome === VerificationOutcome.REQUIRES_HUMAN_REVIEW) return "NEEDS_HUMAN_REVIEW";
+  if (assessments.some((a) => a.assessment === CriterionAssessment.AMBIGUOUS)) return "NEEDS_HUMAN_REVIEW";
+  if (evidenceScope === "OPERATING_EFFECTIVENESS" && outcome === VerificationOutcome.REJECTED) return "OPERATING_GAP";
+  return "NOT_EVIDENCED";
 }
 
 /* ------------------------------------------------------------------ */

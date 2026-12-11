@@ -1,7 +1,7 @@
 /**
  * Independent amendment guard.
  *
- * The change classifier can hallucinate `NO_MATERIAL_EFFECT`. This layer
+ * A change classifier can overstate `NO_MATERIAL_EFFECT`. This layer
  * cannot rely on that verdict: it independently checks for contractual fact
  * changes before accepting no-material-effect. It preserves genuine
  * punctuation / formatting changes. Uncertainty is conservative, not silently
@@ -137,7 +137,7 @@ export function deterministicMaterialChange(oldText: string, newText: string): M
   if (!setsEqual(oldEvidence, newEvidence)) facts.push("evidence standard");
 
   // Scope checks are conservative keyword presence checks. Missing matches are
-  // not proof; LLM verifier / human review still applies.
+  // not proof; injected verification or human review still applies.
   const oldScope = keywordSet(oldText, SCOPE_MARKERS);
   const newScope = keywordSet(newText, SCOPE_MARKERS);
   if (!setsEqual(oldScope, newScope)) facts.push("scope");
@@ -268,42 +268,6 @@ export function validateVerifierOutput(data: unknown, context = "verifier"): Mat
   };
 }
 
-async function verifyNoMaterialEffectWithLLM(oldText: string, newText: string): Promise<MaterialChangeGuardResult> {
-  const { llm } = await import("../llm");
-  const result = await llm.completeJson<unknown>(
-    [
-      {
-        role: "system",
-        content:
-          "You are an independent contractual obligation-delta checker. Another model said NO_MATERIAL_EFFECT. " +
-          "Do not trust it. Check for any material change. Return ONLY complete JSON. No missing fields. No contradictions.",
-      },
-      {
-        role: "user",
-        content: [
-          "Compare OLD and NEW clause text. Check independently:",
-          "- required action", "- deadline", "- trigger", "- responsible party", "- conditions/exceptions", "- evidence standard", "- scope", "",
-          "Return exactly: { \"materialChange\": boolean, \"classification\": one of CHANGES_DEADLINE_OR_TRIGGER, CHANGES_EXCEPTION_OR_CONDITION, CHANGES_EVIDENCE_STANDARD, MODIFIES_REQUIREMENT, REMOVES_REQUIREMENT, INTRODUCES_REQUIREMENT, NO_MATERIAL_EFFECT, or null, \"facts\": string[], \"reason\": string, \"uncertain\": boolean }",
-          "materialChange=true when any material contractual fact changed. classification must then be a material-change classification, never NO_MATERIAL_EFFECT.",
-          "materialChange=false ONLY when no material fact changed (e.g. punctuation/formatting only); classification=null or NO_MATERIAL_EFFECT; uncertain=false.",
-          "If you cannot safely tell, materialChange=true, uncertain=true, classification=MODIFIES_REQUIREMENT.",
-          "If materialChange=true + uncertain=true, classification=MODIFIES_REQUIREMENT.",
-          "Do not invent changes.",
-          `OLD:\n${oldText}`,
-          `NEW:\n${newText}`,
-        ].join("\n"),
-      },
-    ],
-    { temperature: 0, maxTokens: 1500 }
-  );
-
-  if (!result.ok) {
-    return { materialChange: true, uncertain: true, classification: ChangeClassification.MODIFIES_REQUIREMENT, facts: ["unable to verify"], reason: `Independent verifier failed; cannot accept NO_MATERIAL_EFFECT. ${result.error}` };
-  }
-
-  return validateVerifierOutput(result.data, "LLM verifier");
-}
-
 export async function independentAmendmentGuard(
   oldText: string,
   newText: string,
@@ -325,12 +289,15 @@ export async function independentAmendmentGuard(
     }
   }
 
-  // No injected verifier. In production, call a separate LLM check. If it
-  // cannot run, fail closed; only punctuation-only formatting was returned
-  // above, which can safely remain NO_MATERIAL_EFFECT.
-  try {
-    return await verifyNoMaterialEffectWithLLM(oldText, newText);
-  } catch (err: any) {
-    return { materialChange: true, uncertain: true, classification: ChangeClassification.MODIFIES_REQUIREMENT, facts: ["uncertain"], reason: `Independent verifier error; cannot accept NO_MATERIAL_EFFECT. ${err?.message ?? String(err)}` };
-  }
+  // No injected verifier. Deterministic checks cannot prove every material
+  // fact changed or not. Fail closed for explicitly confirmed human review;
+  // only punctuation-only formatting was returned above as NO_MATERIAL_EFFECT.
+  return {
+    materialChange: true,
+    uncertain: true,
+    classification: ChangeClassification.MODIFIES_REQUIREMENT,
+    facts: ["not proven no-material-effect"],
+    reason:
+      "Deterministic checks cannot rule out every material change. NO_MATERIAL_EFFECT requires explicit independent human verification; no paid model inference is used.",
+  };
 }

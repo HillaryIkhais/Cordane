@@ -22,6 +22,48 @@ const SAMPLE_V2 = `8.2 The Supplier shall notify the Customer of any security in
 
 9.1 The Supplier shall provide Customer with its current SOC 2 Type II report within 30 days of written request.`;
 
+/**
+ * Explicitly human-confirmed structured interpretation for THIS fixed sample.
+ * These are not claims about an uploaded contract and are never used for
+ * arbitrary legal-document extraction. Source quotations are checked verbatim.
+ */
+function sampleConfirmedProposals(versionId: string) {
+  return [
+    {
+      sourceClauseId: `CLAUSE-${versionId}-8_2`,
+      clauseIdentifier: "8.2",
+      obligationType: "incident_notification",
+      responsibleParty: "supplier",
+      requiredAction: "Notify Customer of a security incident",
+      triggerOrCondition: "A security incident affecting Customer Data occurs",
+      deadline: { value: 48, unit: "hours" },
+      requiredEvidence: ["incident timestamps", "notification log"],
+      acceptanceCriteria: ["Notification occurs within 48 hours of discovery."],
+      riskLevel: "HIGH",
+      riskReason: "Security incident notification timing",
+      recommendedOwner: "sec-ops",
+      confidence: 1,
+      sourceQuote: "The Supplier shall notify the Customer of any security incident affecting Customer Data within 48 hours of discovery.",
+    },
+    {
+      sourceClauseId: `CLAUSE-${versionId}-9_1`,
+      clauseIdentifier: "9.1",
+      obligationType: "audit",
+      responsibleParty: "supplier",
+      requiredAction: "Provide Customer with current SOC 2 Type II report",
+      triggerOrCondition: "Customer requests a report",
+      deadline: { value: 30, unit: "days" },
+      requiredEvidence: ["appropriate SOC 2 Type II service report"],
+      acceptanceCriteria: ["Current SOC 2 Type II report attached"],
+      riskLevel: "LOW",
+      riskReason: "Unaffected control",
+      recommendedOwner: "compliance",
+      confidence: 1,
+      sourceQuote: "The Supplier shall provide Customer with its current SOC 2 Type II report within 30 days of written request.",
+    },
+  ];
+}
+
 interface SampleCheckpoint {
   runId: string;
   title: string;
@@ -88,6 +130,8 @@ export function ContractWorkflow({ onChanged }: { onChanged: () => Promise<void>
   const [version, setVersion] = useState("v1");
   const [originalDocumentReference, setOriginalDocumentReference] = useState("");
   const [extractedText, setExtractedText] = useState("");
+  const [confirmedProposalsJson, setConfirmedProposalsJson] = useState("");
+  const [humanConfirmedStructuredResult, setHumanConfirmedStructuredResult] = useState(false);
   const [effectiveDate, setEffectiveDate] = useState("");
   const [expiryDate, setExpiryDate] = useState("");
 
@@ -190,9 +234,21 @@ export function ContractWorkflow({ onChanged }: { onChanged: () => Promise<void>
 
   async function extract(versionToExtract = versionId, contract = contractId) {
     if (!contract || !versionToExtract) throw new Error("Register a contract version first");
+    if (!humanConfirmedStructuredResult) {
+      throw new Error("Confirm that you reviewed and corrected the structured obligations; no obligations are invented automatically");
+    }
+    if (!confirmedProposalsJson.trim()) {
+      throw new Error("Supply human-confirmed structured obligations as JSON; no paid model or heuristic inference is used");
+    }
+    let confirmedProposals: unknown;
+    try { confirmedProposals = JSON.parse(confirmedProposalsJson); }
+    catch (err) { throw new Error(`Confirmed obligations are not valid JSON: ${errMessage(err)}`); }
+    if (!Array.isArray(confirmedProposals)) throw new Error("Confirmed obligations JSON must be an array");
     const extraction = await run<{ controls: Control[]; warnings: string[] }>(ACTIONS.EXTRACT_CONTROLS, {
       contractId: contract,
       versionId: versionToExtract,
+      humanConfirmedStructuredResult: true,
+      confirmedProposals,
     });
     setControls(extraction.controls ?? []);
     setExtractionWarnings(extraction.warnings ?? []);
@@ -300,7 +356,12 @@ export function ContractWorkflow({ onChanged }: { onChanged: () => Promise<void>
 
       // Extract + find incident control once.
       if (!checkpoint.incidentControlId || !checkpoint.unaffectedControlId) {
-        const extractedV1 = await run<{ controls: Control[]; warnings: string[] }>(ACTIONS.EXTRACT_CONTROLS, { contractId: cid, versionId: v1id });
+        const extractedV1 = await run<{ controls: Control[]; warnings: string[] }>(ACTIONS.EXTRACT_CONTROLS, {
+          contractId: cid,
+          versionId: v1id,
+          humanConfirmedStructuredResult: true, // explicitly confirmed fixed sample; not arbitrary inference
+          confirmedProposals: sampleConfirmedProposals(v1id),
+        });
         setControls(extractedV1.controls ?? []); setExtractionWarnings(extractedV1.warnings ?? []);
         const incident = (extractedV1.controls ?? []).find((c) => c.clauseIdentifier === "8.2");
         const unaffected = (extractedV1.controls ?? []).find((c) => c.clauseIdentifier === "9.1");
@@ -524,6 +585,27 @@ export function ContractWorkflow({ onChanged }: { onChanged: () => Promise<void>
           <input type="file" accept=".txt,.md,.markdown,text/plain,text/markdown" onChange={onFile} />
           <span style={{ fontSize: 11, color: "var(--text-muted)", marginLeft: 8 }}>.txt / .md only; readable PDFs not claimed here.</span>
         </div>
+
+        <details style={{ marginTop: 12 }}>
+          <summary>Human-confirmed structured obligations (required; no paid model inference)</summary>
+          <p style={{ fontSize: 12, color: "var(--text-muted)" }}>
+            Supply a JSON array. Each item needs <code>sourceClauseId</code> or <code>clauseIdentifier</code>, a verbatim
+            <code>sourceQuote</code>, <code>requiredAction</code>, explicit <code>acceptanceCriteria</code>, and any known fields.
+            Review and correct every interpretation before confirming. Ambiguous or unproven items must remain out or require human remapping.
+          </p>
+          <textarea
+            className="input"
+            rows={10}
+            value={confirmedProposalsJson}
+            onChange={(e) => setConfirmedProposalsJson(e.target.value)}
+            placeholder={'[{"clauseIdentifier":"8.2","sourceQuote":"...","requiredAction":"...","acceptanceCriteria":["..."]}]'}
+            style={{ width: "100%", fontFamily: "monospace" }}
+          />
+          <label style={{ display: "block", marginTop: 8 }}>
+            <input type="checkbox" checked={humanConfirmedStructuredResult} onChange={(e) => setHumanConfirmedStructuredResult(e.target.checked)} />{' '}
+            I reviewed and confirmed the structured result; I am not asking Cordane to invent contractual meaning.
+          </label>
+        </details>
 
         <div style={{ display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap" }}>
           <button className="btn" disabled={!!busy} onClick={() => guard("Register contract", async () => { validateRequired(); await register(version, extractedText, originalDocumentReference, !!contractId); })}>

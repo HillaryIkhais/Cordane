@@ -86,6 +86,18 @@ export enum VerificationOutcome {
   REQUIRES_HUMAN_REVIEW = "REQUIRES_HUMAN_REVIEW",
 }
 
+/**
+ * What the verified evidence establishes, independently of `VerificationOutcome`.
+ * No single boolean can safely distinguish design alignment, actual operation,
+ * an operating shortfall, missing evidence, and uncertainty.
+ */
+export type ScopeVerificationOutcome =
+  | "DESIGN_ALIGNED"
+  | "OPERATING_EVIDENCED"
+  | "OPERATING_GAP"
+  | "NOT_EVIDENCED"
+  | "NEEDS_HUMAN_REVIEW";
+
 export enum RiskLevel {
   LOW = "LOW",
   MEDIUM = "MEDIUM",
@@ -251,6 +263,16 @@ export interface EvidenceVerificationSnapshot {
   verificationTimestamp: ISODateString;
   reviewer: string;
   evidenceContentHash?: string;
+  /** Provenance retained with the verification snapshot, not inferred later. */
+  evidenceReference?: string;
+  evidenceType?: EvidenceType;
+  evidenceSource?: string; // originalDocumentReference / source + evidenceReference
+  submitter?: string;
+  submittedAt?: ISODateString;
+  contentType?: string;
+  evidenceScope?: EvidenceScope;
+  /** Distinct verification result; never collapsed to currentCompliance=true. */
+  scopeOutcome?: ScopeVerificationOutcome;
   humanApproval?: HumanApproval;
 }
 
@@ -286,6 +308,8 @@ export interface Evidence {
   invalidatedByImpactId?: string;
   /** CONTROL_DESIGN vs OPERATING_EFFECTIVENESS vs UNSPECIFIED. */
   evidenceScope?: EvidenceScope;
+  /** Explicit source retained in addition to evidenceReference. */
+  evidenceSource?: string;
   /** What was true when evidence was verified; never rewritten on amendment. */
   verificationSnapshot?: EvidenceVerificationSnapshot;
 }
@@ -408,6 +432,8 @@ export interface VerifyEvidenceResult {
   evidenceScope?: EvidenceScope;
   /** True only when currently valid + evidenceScope=OPERATING_EFFECTIVENESS. */
   operatingEffectivenessVerified?: boolean;
+  /** Explicit verification scope; not reducible to currentCompliance=true. */
+  scopeOutcome?: ScopeVerificationOutcome;
 }
 
 export interface GetControlStatusResult {
@@ -442,6 +468,23 @@ export interface GenerateAuditReceiptResult {
   evidenceScope?: EvidenceScope;
   /** True only when currentCompliance + evidenceScope=OPERATING_EFFECTIVENESS. */
   operatingEffectivenessVerified?: boolean;
+  /** Distinct verdict; `currentCompliance=true` alone is never a scope verdict. */
+  scopeOutcome: ScopeVerificationOutcome;
+  /** Full provenance + version retained for independent checking. */
+  evidenceProvenance?: {
+    evidenceReference: string;
+    evidenceType: EvidenceType;
+    evidenceSource?: string;
+    submitter: string;
+    submittedAt: ISODateString;
+    contractVersion: string;
+    sourceVersion: string;
+    sourceClause: string;
+    clauseIdentifier?: string;
+    contentType?: string;
+    evidenceScope: EvidenceScope;
+    contentHash?: string;
+  };
   historicalValidity: "VALID" | "STALE" | "SUPERSEDED";
   clauseIdentifier?: string;
   sourceQuote?: string;

@@ -36,7 +36,7 @@ proof as stale, scopes the remediation, and produces an audit receipt.
 └─────────────────┘
        ↓
 ┌─────────────────┐
-│ Obligation Ext  │  ← Forge LLM (claude-sonnet-4-6) proposes
+│ Obligation Ext  │  ← explicitly human-confirmed structured obligations
 └─────────────────┘
        ↓
 ┌─────────────────┐
@@ -105,10 +105,11 @@ Cordane verifies, in order:
 - The content hash matches what was stored; nothing was truncated.
 - The control has acceptance criteria to verify against.
 - **Every mandatory criterion has adequate support**, each `SUPPORTED`
-  result carrying a verbatim excerpt that occurs in the evidence; model
-  proposals are re-validated. Evidence saying 48 hours does not support a
-  24-hour requirement. Ambiguity requires human review. LLM failure returns
-  `REQUIRES_HUMAN_REVIEW`, never `VERIFIED`.
+  result carrying a verbatim excerpt that occurs in the evidence; output is
+  re-validated. Evidence saying 48 hours does not support a 24-hour
+  requirement. Ambiguity, contradiction, insufficient evidence, numeric/time
+  failure, date/field mismatch, or inability to assess returns non-VERIFIED;
+  ambiguity / contradiction requires human review. No paid model is used.
 - Consequential amendments require an explicitly recorded authenticated
   human amendment decision when `humanDecisionRequired` is true.
 - HIGH or CRITICAL controls require a recorded, authenticated human
@@ -123,14 +124,18 @@ reason. Outcomes: `VERIFIED`, `REJECTED`, `INSUFFICIENT_EVIDENCE`, `STALE`,
 `REQUIRES_HUMAN_REVIEW`.
 
 **Scope of `VERIFIED`.** It means actual evidence supports every applicable
-acceptance criterion for the current version; it does not automatically prove
-real-world operating effectiveness. **Control-design alignment** (e.g. a
-procedure says notification occurs within 24 hours) is different from actual
-SLA performance. Operating effectiveness requires appropriate operational
-records such as incident timestamps, notification logs, service reports or
-provider attestations; whether those prove a claim depends on the actual
-acceptance criterion. A procedure cannot prove actual incident timing, and a
-report announcement is not the report itself.
+acceptance criterion for the current version. Separately, `scopeOutcome`
+distinguishes `DESIGN_ALIGNED`, `OPERATING_EVIDENCED`, `OPERATING_GAP`,
+`NOT_EVIDENCED`, `NEEDS_HUMAN_REVIEW`. `currentCompliance=true` alone never
+distinguishes those results. `evidenceScope=CONTROL_DESIGN` cannot imply
+operating effectiveness. **Control-design alignment** (e.g. a procedure says
+notification occurs within 24 hours) is different from actual operation.
+Operating effectiveness requires appropriate actual records and provenance;
+appropriate timestamped incident records, notification logs and service
+reports can support `OPERATING_EVIDENCED`, subject to the obligation's actual
+requirements. A procedure cannot prove actual incident timing; a report
+announcement is not the report itself. No `CONTROL_DESIGN`,
+`OPERATING_EFFECTIVENESS`, or `UNSPECIFIED` scope is inferred.
 
 ### Storage that cannot tear
 
@@ -147,11 +152,11 @@ rejected on every single write.
 
 ```
 codegeist-forge/
-├── manifest.yml          Forge manifest: scopes, llm module, UI, Rovo
+├── manifest.yml          Forge manifest: scopes, UI, Rovo; no paid model
 ├── src/
 │   ├── actions/          THE shared action layer (10 actions)
 │   ├── kvs/              Storage: backend abstraction + transactional store
-│   ├── llm.ts            Forge LLMs client with truthful failure
+│   ├── actions/deterministic-verifier.ts  Explicit auditable checks
 │   ├── jira.ts           Jira REST client + in-memory fake
 │   ├── index.ts          @forge/resolver registration for Custom UI
 │   ├── resolvers.ts      Shared plain FaaS + action-layer entry points
@@ -174,7 +179,7 @@ cd codegeist-forge
 
 npm install
 npm run typecheck    # passes clean
-npm test             # 82 tests, all passing
+npm test             # backend tests + typecheck
 
 cd frontend
 npm install
@@ -196,15 +201,15 @@ This manifest was validated offline against Atlassian's own
 shape, module/function/resource references, resource paths, handler files,
 key lengths, Rovo action references and scope names. `forge register`,
 `forge deploy`, `forge install`, `forge lint` inside an authenticated
-account, `forge tunnel`, the KVS emulator, live Jira, and live LLM calls
-were **not** run here: no Atlassian credentials or site are available.
+account, `forge tunnel`, the KVS emulator, live Jira, live Rovo, and live MCP
+remain independently verifiable; local test success is not live verification.
 
 **Manifest shape verified against the schema:**
 
 - `app.id` + `app.runtime.name` (`nodejs24.x`); the placeholder
   `app.id` in this repo is replaced by `forge register`.
 - `modules.function` entries (`key` ≤ 23 chars; `handler: file.function`
-  relative to `src/`), `modules.llm`, `modules.action`, `rovo:agent`,
+  relative to `src/`), `modules.action`, `rovo:agent`,
   `rovo:mcp`, `jira:issuePanel`, `jira:globalPage`, `jira:projectPage`.
 - `modules.X.resolver.function` → `@forge/resolver`, with
   `modules.X.resource` → `frontend/dist`. (`modules.X.function` is not the

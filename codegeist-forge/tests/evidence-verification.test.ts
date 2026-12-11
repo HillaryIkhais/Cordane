@@ -272,14 +272,14 @@ describe("content-aware evidence verification", () => {
     assert.equal(result.outcome, VerificationOutcome.REQUIRES_HUMAN_REVIEW);
   });
 
-  test("LLM failure does not verify; it returns truthful unassessed criteria", async () => {
+  test("Verifier failure does not verify; it returns truthful unassessed criteria", async () => {
     const { store, control, version } = await seed();
     const sub = await submit(store, control.controlId, version, { evidenceContent: "Notification within 24 hours." });
     const result = await verify(store, sub.evidenceId, async () => {
-      throw new Error("model unavailable");
+      throw new Error("verifier unavailable");
     });
     assert.notEqual(result.outcome, VerificationOutcome.VERIFIED);
-    assert.match(result.reason, /model unavailable|truthfully/i);
+    assert.match(result.reason, /verifier unavailable|truthfully/i);
   });
 });
 

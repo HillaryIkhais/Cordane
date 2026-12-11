@@ -83,7 +83,7 @@ describe("registerAmendment atomicity", () => {
     let u = store.begin();
     const result = await registerAmendment({ ...IDENTITY, version: "v2", originalDocumentReference: "v2", extractedText: V2, createdBy: "alice" }, u, "alice");
     // NOTE production `reExtract` would run; it fails conservatively here
-    // (no LLM), but registration + conservative remap + invalidation +
+    // (no model inference), but registration + conservative remap + invalidation +
     // audit are inside this one transaction. We commit whatever it produced.
     await u.commit();
 

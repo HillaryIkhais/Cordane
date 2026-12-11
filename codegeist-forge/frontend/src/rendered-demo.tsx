@@ -84,7 +84,7 @@ function RenderedDemo() {
   return (
     <main className="app" style={{ maxWidth: 1180, margin: "0 auto", padding: 24 }}>
       <h1>Cordane rendered amendment impact</h1>
-      <p><strong>LOCAL RENDERED TEST PREVIEW · NOT LIVE FORGE / JIRA / KVS / LLM / ROVO / MCP</strong></p>
+      <p><strong>LOCAL RENDERED TEST PREVIEW · NOT LIVE FORGE / JIRA / KVS / ROVO / MCP</strong></p>
       <p>Fixture records are explicitly illustrative; no actual contractual verification, operating effectiveness, or rendered claim about live Jira evidence.</p>
       <AmendmentImpactView impacts={[impact]} controls={controls} />
       <section className="card" style={{ marginTop: 18 }}>
