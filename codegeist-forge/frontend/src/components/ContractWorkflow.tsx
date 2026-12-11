@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { invokeFn, ACTIONS } from "../api";
 import { isFailure } from "../types";
-import type { AmendmentImpact, Control } from "../types";
+import type { AmendmentImpact, Control, CriterionVerification } from "../types";
 
 function errMessage(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
@@ -51,6 +51,7 @@ export function ContractWorkflow({ onChanged }: { onChanged: () => Promise<void>
   const [contractVersion, setContractVersion] = useState("v1");
   const [evidenceId, setEvidenceId] = useState<string | null>(null);
   const [verifyResult, setVerifyResult] = useState<string | null>(null);
+  const [criterionAssessments, setCriterionAssessments] = useState<CriterionVerification[]>([]);
 
   const [decisionReason, setDecisionReason] = useState("");
 
@@ -329,6 +330,14 @@ export function ContractWorkflow({ onChanged }: { onChanged: () => Promise<void>
             })}>Submit evidence</button>
             <button className="btn" disabled={!!busy || !evidenceId} onClick={() => guard("Verify evidence", async () => {
               const r = await run<{ outcome: string; reason: string }>(ACTIONS.VERIFY_EVIDENCE, { contractId, evidenceId });
+              // Pull persisted criterion-level results + supporting excerpts.
+              let assessments: CriterionVerification[] = [];
+              try {
+                const s = await run<{ evidence: import("../types").Evidence[] }>(ACTIONS.GET_CONTROL_STATUS, { controlId });
+                const e = (s.evidence ?? []).find((x) => x.evidenceId === evidenceId);
+                assessments = e?.criterionAssessments ?? [];
+              } catch { /* verification itself returned; detailed pull failed */ }
+              setCriterionAssessments(assessments);
               setVerifyResult(`${r.outcome}: ${r.reason}`); setNotice(r.outcome === "VERIFIED" ? "Verified against actual content." : r.reason);
             })}>Verify criterion by criterion</button>
             <button className="btn" disabled={!!busy || !evidenceId} onClick={() => guard("Human approval", async () => {
@@ -338,6 +347,21 @@ export function ContractWorkflow({ onChanged }: { onChanged: () => Promise<void>
           </div>
           {evidenceContent.trim().length === 0 && <div className="app-error" style={{ marginTop: 8 }}>Reference-only evidence cannot be verified. Supply readable evidence content.</div>}
           {verifyResult && <div className={verifyResult.startsWith("VERIFIED") ? "app-success" : "app-error"} style={{ marginTop: 10 }}>{verifyResult}</div>}
+
+          {criterionAssessments.length > 0 && (
+            <div style={{ marginTop: 12 }}>
+              <strong>Criterion-level assessment</strong>
+              {criterionAssessments.map((c, i) => (
+                <div key={i} className="card" style={{ padding: 10, marginTop: 8 }}>
+                  <div><strong>{c.criterion}</strong></div>
+                  <div style={{ fontSize: 12 }}>Assessment: <span className={c.assessment === "SUPPORTED" ? "badge badge-verified" : c.assessment === "AMBIGUOUS" ? "badge badge-change" : "badge badge-stale"}>{c.assessment}</span></div>
+                  <div style={{ fontSize: 12, marginTop: 4 }}>{c.explanation}</div>
+                  {c.supportingExcerpt && <blockquote style={{ borderLeft: "3px solid var(--border)", paddingLeft: 8, margin: "6px 0 0", fontSize: 12 }}>{c.supportingExcerpt}</blockquote>}
+                  {c.excerptRejected && <div className="app-error" style={{ marginTop: 4 }}>A model-proposed excerpt was rejected because it is not in the evidence.</div>}
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
