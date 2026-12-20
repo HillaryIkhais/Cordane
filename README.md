@@ -96,9 +96,19 @@ npm install
 npm run build
 ```
 
-Current checked results for this branch: **82 backend tests + 7 frontend
-tests**, typecheck, frontend build, and offline `@forge/manifest` validation.
-These are local checks, not a claim of live deployment.
+Current checked results for this branch (verified locally on 2026-12-20 with
+Node 24): **92 backend tests + 7 frontend tests**, typecheck, frontend
+production build, and offline manifest validation via
+`node scripts/validate-manifest.js` (legacy-schema compatibility validator;
+**not** `forge lint`).
+
+Authenticated Forge CLI checks/deployment (run with a real Atlassian account;
+credentials not recorded here): **`npx @forge/cli@latest lint` passed** ("No
+issues found"), and **`forge deploy -e development` succeeded** ("Deployed
+Cordane to the development environment", app version 2.0.0, eligible for Runs
+on Atlassian). Development deployment is real, but it is **not** the same as
+a live Jira installation, a working installed app, live KVS verification, or
+production deployment.
 
 ### Deploy
 
@@ -112,11 +122,14 @@ forge install           # or forge install --upgrade
 forge tunnel            # optional local Custom UI tunnel
 ```
 
-**Not claimed unless actually tested:** `forge register`, `forge lint`,
-`forge deploy`, `forge install`, `forge tunnel`, KVS emulator, live KVS, live
-Jira, live Forge LLM, live Rovo, live Atlassian MCP, Marketplace publishing,
-or a public demo. Consult the judge guide's explicit PASS / BLOCKED / NOT RUN
-table.
+**Verified on this branch:** `forge lint` (authenticated) passed and
+`forge deploy -e development` succeeded. **Not claimed unless actually tested:**
+live Jira installation / upgrade on a real site, scope approval in Jira Admin,
+KVS emulator, live KVS behaviour, live Jira workflow/readback in an installed
+site, live Rovo agent invocation, live Atlassian MCP invocation, `forge tunnel`
+against a live install, production deployment, Marketplace publishing, a judge
+installation link, a demo video, or a Devpost submission. Consult the judge
+guide's explicit PASS / BLOCKED / NOT RUN table.
 
 ---
 

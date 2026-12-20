@@ -68,6 +68,13 @@ Every arrow is one action in `src/actions/`. The UI and the Rovo actions call
 the **same** functions — there is no second implementation of the business
 logic anywhere in the repository.
 
+## Verification status (current)
+
+- **Local (verified 2026-12-20, Node 24):** 92 backend tests pass, 7 frontend tests pass, typecheck passes, frontend production build passes, offline manifest validation passes (`node scripts/validate-manifest.js`, legacy-schema compatibility validator; not `forge lint`).
+- **Authenticated Forge CLI (verified):** `npx @forge/cli@latest lint` passed ("No issues found"). `forge deploy -e development` succeeded ("Deployed Cordane to the development environment", app version 2.0.0, eligible for Runs on Atlassian).
+- **Not verified:** live Jira installation/upgrade on a real site, scope approval in Jira Admin, live KVS/KVS emulator, live Jira workflow/readback in an installed site, Rovo agent invocation, Atlassian MCP invocation, `forge tunnel` against a live install, production deployment, judge installation link, demo video, Devpost submission.
+- **Important:** a development deployment is real but does **not** mean the app is installed or functioning in Jira.
+
 ## Key features
 
 ### Amendment impact that does not over-reach
@@ -183,8 +190,14 @@ npm test             # backend tests + typecheck
 
 cd frontend
 npm install
+npm test -- --run    # frontend tests (vitest)
 npm run build        # builds to frontend/dist, which is what the manifest serves
 ```
+
+Current verified local results (2026-12-20, Node 24): **92 backend tests pass**,
+**7 frontend tests pass**, typecheck passes, frontend production build passes,
+and `node scripts/validate-manifest.js` passes (offline legacy-schema/compat
+validator, not `forge lint`).
 
 ### Deploying to Jira
 
@@ -192,17 +205,30 @@ npm run build        # builds to frontend/dist, which is what the manifest serve
 cd codegeist-forge
 
 forge register       # injects your real `app.id` ARI into manifest.yml
+forge lint           # authenticated Forge CLI lint
 forge deploy         # requires the Forge CLI and a Jira Cloud site
 forge install        # or `forge install --upgrade` for an existing install
 ```
 
-This manifest was validated offline against Atlassian's own
-`@forge/manifest` schema (13.9.1, shipped with `@forge/cli` 16.0.0) — schema
-shape, module/function/resource references, resource paths, handler files,
-key lengths, Rovo action references and scope names. `forge register`,
-`forge deploy`, `forge install`, `forge lint` inside an authenticated
-account, `forge tunnel`, the KVS emulator, live Jira, live Rovo, and live MCP
-remain independently verifiable; local test success is not live verification.
+**Verified on this branch (authenticated Forge CLI):** `npx @forge/cli@latest
+lint` passed ("No issues found") and `forge deploy -e development` succeeded
+("Deployed Cordane to the development environment", app version 2.0.0, eligible
+for Runs on Atlassian).
+
+**Still not verified:** live Jira installation / upgrade on a real site, scope
+approval in Jira Admin, KVS emulator, live KVS behaviour, live Jira workflow
+with readback in an installed site, Rovo agent invocation, Atlassian MCP
+invocation, `forge tunnel` against a live install, production deployment, a
+judge installation link, a demo video, or a Devpost submission. Development
+deployment is real but does **not** mean the app is installed or functioning in
+Jira.
+
+This manifest was also validated offline against Atlassian's own
+`@forge/manifest` schema (13.9.1, shipped with `@forge/cli` 16.0.0) via
+`node scripts/validate-manifest.js` — schema shape, module/function/resource
+references, resource paths, handler files, key lengths, Rovo action
+references and scope names. That offline validator is separate from
+authenticated `forge lint`. Local test success is not live verification.
 
 **Manifest shape verified against the schema:**
 

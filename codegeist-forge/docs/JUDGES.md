@@ -3,7 +3,7 @@
 This document shows how to verify Cordane's core claim **without taking the
 implementation on trust**. Every command below runs in this repository. Every
 claim in the honesty table below is either implemented and tested, or marked
-as not built.
+as not built / not verified.
 
 ---
 
@@ -15,20 +15,21 @@ npm install
 npm test
 ```
 
-Expected output:
+Expected output (verified locally on 2026-12-20, Node 24):
 
 ```
-# tests 82
+# tests 92
 # suites 24
-# pass 82
+# pass 92
 # fail 0
 ```
 
-Those 80 tests are the product's real evidence. They are not smoke tests.
-`tests/scenario.test.ts` runs the complete journey — register → extract →
-review → submit evidence → verify → amend → impact — against the shared
-action layer, and `tests/atomicity.test.ts` injects a failure at every
-possible write point and asserts the store is untouched.
+These 92 backend tests are the product's real local evidence. They are not
+smoke tests. `tests/scenario.test.ts` runs the complete journey — register →
+extract → review → submit evidence → verify → amend → impact — against the
+shared action layer, and `tests/atomicity.test.ts` injects a failure at every
+possible write point and asserts the store is untouched. Frontend tests also
+pass locally: `cd frontend && npm test -- --run` → **7 passed / 7**.
 
 ---
 
@@ -84,6 +85,8 @@ unchanged.
 | The old receipt survives the amendment | `tests/scenario.test.ts` — "the old audit receipt survives the amendment" | ✅ Tested |
 | The old version and clause text are preserved | `tests/scenario.test.ts` — "the old clause and version history is preserved" | ✅ Tested |
 | The UI never shows fabricated records | Read `frontend/src/App.tsx` — there is no demo-data fallback; `tests/` and the code contain no seeded records | ✅ Verified by inspection |
+| Authenticated Forge lint passes | `cd codegeist-forge && npx @forge/cli@latest lint` (authenticated account) → "No issues found" | ✅ Verified (authenticated; not rerun in this doc-only pass) |
+| Development deployment succeeds | `forge deploy -e development` → "Deployed Cordane to the development environment" (app version 2.0.0) | ✅ Verified (authenticated; not rerun in this doc-only pass) |
 
 ---
 
@@ -94,33 +97,35 @@ This is the table that matters most. It says exactly what is real.
 | Capability | Implementation | Status |
 |---|---|---|
 | Shared action layer called by both UI and Rovo | `src/actions/` — one module, both callers route through `src/resolvers.ts` | ✅ Real |
-| Transactional storage on `@forge/kvs` | `src/kvs/` — one `kvs.transact()` per logical action | ✅ Real |
+| Transactional storage on `@forge/kvs` | `src/kvs/` — one `kvs.transact()` per logical action | ✅ Real (local/mocked; not live KVS) |
 | Clause-grounded control extraction | Verbatim quote check in `src/actions/extract-actions.ts`; ungrounded proposals are rejected | ✅ Real |
 | Contract version comparison | `src/actions/version-actions.ts`, one clause at a time | ✅ Real |
 | Impact propagation scoped to changed clauses | Unchanged clauses are not changes; unaffected controls are recorded as evaluated with a reason | ✅ Real |
 | Deadline-change invalidation | Prior proof is stale because it was verified against the old deadline; the reason says so | ✅ Real |
-| Deterministic content-aware evidence verification distinct from Jira DONE | Actual readable evidence content is checked per mandatory criterion; every SUPPORTED result needs a verbatim excerpt; numeric, time-limit, date, required-field, operating-record, contradiction and ambiguity checks fail closed; 48h evidence fails a 24h requirement; reference-only evidence cannot verify; Jira status is never read on Cordane's decision path; arbitrary legal meaning is not claimed | ✅ Real |
+| Deterministic content-aware evidence verification distinct from Jira DONE | Actual readable evidence content is checked per mandatory criterion; every SUPPORTED result needs a verbatim excerpt; numeric, time-limit, date, required-field, operating-record, contradiction and ambiguity checks fail closed; 48h evidence fails a 24h requirement; reference-only evidence cannot verify; Jira status is never read on Cordane's decision path; arbitrary legal meaning is not claimed | ✅ Real (local) |
 | Human-readable reason on every verdict | `reason` is a required field on `Evidence` and on every action result | ✅ Real |
-| High-risk human approval gate | HIGH/CRITICAL requires a recorded, authenticated human approval event for this evidence + version; caller-controlled `allowAutomatedHighRisk` no longer exists; agent cannot approve | ✅ Real |
-| Jira remediation issue creation | `create_remediation_issue` via the Forge Jira REST API, with duplicate detection | ✅ Real |
-| Audit trail | One immutable key per entry, listed by prefix query | ✅ Real |
+| High-risk human approval gate | HIGH/CRITICAL requires a recorded, authenticated human approval event for this evidence + version; caller-controlled `allowAutomatedHighRisk` no longer exists; agent cannot approve | ✅ Real (local) |
+| Jira remediation issue creation | `create_remediation_issue` via the Forge Jira REST API, with duplicate detection | ✅ Real (code + injected-transport tests; not live Jira) |
+| Audit trail | One immutable key per entry, listed by prefix query | ✅ Real (local/mocked) |
 | Evidence scope separation | `CONTROL_DESIGN`, `OPERATING_EFFECTIVENESS`, `UNSPECIFIED`; explicit `scopeOutcome`: `DESIGN_ALIGNED`, `OPERATING_EVIDENCED`, `OPERATING_GAP`, `NOT_EVIDENCED`, `NEEDS_HUMAN_REVIEW`; design alignment does not prove actual operation | ✅ Real (local) |
 | Audit receipt | A derived, recomputed JSON view; `scopeOutcome`, `currentCompliance`, `receiptMode`, `evidenceScope`, `operatingEffectivenessVerified`, source + version + clause + acceptance checks, verbatim excerpts, provenance, content hash, invalidation + amendment history; `currentCompliance=true` alone does not distinguish scope | ✅ Real (JSON, **not** PDF) |
-| Tenant isolation | Per-invocation store, no module-level tenant state, Forge's own per-installation namespacing | ✅ Real by construction |
-| Rovo agent + 10 shared-action tools | `manifest.yml` `rovo:agent`, `modules.action`, `rovo:mcp`, referencing `src/actions/`; no second implementation | ✅ Declared in the manifest (live Rovo not run) |
-| Rovo MCP tools (read-only) | `manifest.yml` `rovo:mcp` | ✅ Declared in the manifest |
-| Custom UI (issue panel, global page, project page) | `frontend/` — React + Vite, builds clean | ✅ Real |
+| Tenant isolation | Per-invocation store, no module-level tenant state, Forge's own per-installation namespacing | ✅ Real by construction (not live-tenant verified) |
+| Rovo agent + 10 shared-action tools | `manifest.yml` `rovo:agent`, `modules.action`, `rovo:mcp`, referencing `src/actions/`; no second implementation | ✅ Declared in manifest; local resolver tests pass; live Rovo not run |
+| Rovo MCP tools (read-only) | `manifest.yml` `rovo:mcp` | ✅ Declared in manifest; live MCP not run |
+| Custom UI (issue panel, global page, project page) | `frontend/` — React + Vite, builds clean | ✅ Real (local build/tests) |
 | Zero-cost deterministic engine + human confirmation | No model package, no model API, no paid model. Extraction requires explicitly human-confirmed structured obligations; interpretation is not invented. Classification accepts only proven formatting-only or sole numeric-duration change; otherwise conservative remapping + human confirmation. `NO_MATERIAL_EFFECT` has independent deterministic checks + strict output validation + human verification. | ✅ Real |
 | — | | |
+| **Authenticated `forge lint`** | `npx @forge/cli@latest lint` run with authenticated account (env credentials not recorded) | ✅ **PASS** ("No issues found") |
+| **`forge deploy -e development`** | Deploy to Forge development environment (app version 2.0.0) | ✅ **SUCCEEDED** (development deploy only; not install/production) |
 | **PDF text extraction** | Pasted or `.txt` / `.md` content; registered `extractedText`. **No reliable PDF parser in this app; PDF cannot verify without reliable extraction.** | ❌ **Not built** |
 | **Signed / hash-pinned PDF receipt** | The receipt is a recomputed JSON object. **No PDF, no signing, no hash pin.** | ❌ **Not built** |
 | Human decision workflow for amendments | `humanDecisionRequired` + approve / reject (with reason) / pending; authenticated actor; history preserved; consequential changes require APPROVED | ✅ Real (local) |
 | Contract intake UI | Counterparty, title, version, dates, source reference, full text; `.txt` / `.md` upload; register first version + amendments; compile controls | ✅ Real (local) |
 | **`/judges` attack page** | The attacks are automated tests, not a UI page. **There is no such page.** | ❌ **Not built** |
 | **Teamwork Graph integration** | — | ❌ **Not built** |
-| **Marketplace listing** | The app is source-complete but **not published and not installed**. | ❌ **Not built** |
-| **Manifest schema validity** | `node scripts/validate-manifest.js` runs Atlassian's packaged `@forge/manifest` validator offline. `success: true`. This is schema + cross-reference + scope + resource + handler-file checking, not an authenticated `forge lint`. | ✅ Verified offline |
-| **Live Jira / live KVS verification** | `forge register`, `forge deploy`, `forge install`, authenticated `forge lint`, `forge tunnel`, live Jira, live KVS emulator (`forge storage local start`, Docker), live Rovo were **not** run in this test run. Tests use in-memory backends modelling documented KVS semantics; Jira transport tests inject a fake transport. | ❌ **Not verified** |
+| **Marketplace listing / sharing link / demo video / Devpost** | Not published, no judge installation link, no video, no Devpost submission. | ❌ **Not done** |
+| **Manifest schema validity (offline)** | `node scripts/validate-manifest.js` runs Atlassian's packaged `@forge/manifest` validator offline. `success: true`. Schema + cross-reference + scope + resource + handler-file checking. | ✅ Verified offline (not the same as `forge lint`) |
+| **Live Jira install / live KVS / live Jira workflow / Rovo / MCP / production** | `forge install`/upgrade on a real Jira site, scope approval in Jira Admin, KVS emulator, live KVS, live Jira workflow/readback in an installed site, Rovo agent invocation, Atlassian MCP invocation, `forge tunnel` against live install, and production deployment were **not** verified. Tests use in-memory backends modelling documented KVS semantics; Jira transport tests inject a fake transport. | ❌ **Not verified** |
 
 ---
 

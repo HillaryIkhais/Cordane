@@ -1,8 +1,7 @@
 # Cordane Live Deployment Summary — Codegeist 2026
 
 **Branch:** `codegeist/cordane-control`  
-**Latest Commit:** `d1572eb48621f519e8bd9b18cba10c6386443d81`  
-**Date:** December 12, 2026
+**Doc status date:** 2026-12-20 (documentation reconciliation pass)
 
 ---
 
@@ -60,42 +59,42 @@ Updated Evidence → Audit Receipt
 3. No `allowAutomatedHighRisk` bypass
 4. No agent self-approval
 
-### Test Coverage
-- **92 backend tests passing**
-- **7 frontend tests passing**
-- **Typecheck: PASS**
-- **Production build: PASS**
-- **Manifest validation: PASS**
+### Test Coverage (verified locally, 2026-12-20, Node 24)
+- **92 backend tests passing** (`cd codegeist-forge && npm test`)
+- **7 frontend tests passing** (`cd codegeist-forge/frontend && npm test -- --run`)
+- **Typecheck: PASS** (`npm run typecheck`)
+- **Frontend production build: PASS** (`cd frontend && npm run build`)
+- **Offline manifest validation: PASS** (`node scripts/validate-manifest.js`; legacy-schema compatibility validator, not `forge lint`)
 
 ---
 
-## Deployment Status ✅
+## Deployment / CLI Status
 
-### Live Operations Completed
+### Verified (authenticated Forge CLI)
 
 ```bash
-✓ forge lint                           # No issues found
-✓ forge deploy -e development          # Deployed successfully
+✓ forge lint                           # PASSED ("No issues found")
+✓ forge deploy -e development          # SUCCEEDED
+  # "Deployed Cordane to the development environment"
+  # App version 2.0.0, eligible for Runs on Atlassian
 ✓ App ID: ari:cloud:ecosystem::app/18d94c00-b055-417b-bbab-3f8fdb92bf76
 ```
 
-### Required Next Steps (External)
+**Important:** development deployment is real, but it does **not** mean the app
+is installed on a Jira site, functioning in Jira, or verified against live KVS.
 
-1. **Install to Jira:**
+### Not verified / external next steps
+
+1. **Install/upgrade on a real Jira site (NOT verified):**
    ```bash
    forge install -e development --demo-site --product Jira
    ```
-
-2. **Approve scopes in Jira Admin:**
-   - `storage:app`
-   - `read:jira-work`
-   - `write:jira-work`
-   - `read:jira-user`
-
-3. **Start tunnel for local development:**
-   ```bash
-   forge tunnel --local-storage
-   ```
+2. **Approve scopes in Jira Admin (NOT verified):** `storage:app`, `read:jira-work`, `write:jira-work`, `read:jira-user`.
+3. **Live Jira workflow/readback (NOT verified):** real issue creation, evidence flow, remediation readback in an installed site.
+4. **Live KVS / KVS emulator (NOT verified).**
+5. **Rovo/MCP invocation (NOT verified).**
+6. **`forge tunnel` against live install (NOT verified).**
+7. **Production deployment (NOT verified).**
 
 ---
 
@@ -133,58 +132,66 @@ Updated Evidence → Audit Receipt
 
 ## What Works Today
 
-### ✅ Local Development Environment
-- All code changes complete and committed
-- Node.js v24.22.1 installed and verified
-- Forge CLI v16.x operational
-- Deployment to development environment successful
+### ✅ Local / verified development state
+- Node.js v24.22.1 used for verification
+- Forge CLI v16.x used for authenticated lint/deploy
+- Authenticated `forge lint` passed
+- `forge deploy -e development` succeeded
+- Local automated checks pass (92 backend, 7 frontend, typecheck, frontend build, offline manifest validation)
 
-### ✅ Cordane Engine
+### ✅ Cordane engine (code + local tests)
 - Amendment detection and classification
 - Human confirmation enforcement
 - Deterministic verification
 - Scope-aware evidence assessment
-- Jira integration (ready for install)
-- Rovo agent preserved (requires admin enablement)
-- MCP tools preserved
+- Jira integration code path (transport-tested with injected fake; not live Jira)
+- Rovo agent/MCP modules preserved in manifest (not live-invoked)
 
 ---
 
-## What Remains (Requires Live Atlassian Access)
+## What Remains (Not Verified)
 
-### ❌ Live Jira Execution
-- Actual Jira site/project needed
-- Real evidence submission
-- Remediation issue creation
-- Readback verification
-
-### ❌ Public Distribution
-- Marketplace listing (optional)
-- Judge installation link
-- Public YouTube demo video
+### ❌ Live Jira installation / execution
+- No confirmed install/upgrade on a real Jira site
+- No scope approval in Jira Admin verified
+- No live KVS/KVS emulator verification
+- No real evidence submission in an installed site
+- No live remediation issue creation/readback
 
 ### ❌ Rovo + MCP
-- Admin enablement in Developer Space
-- Agent invocation testing
+- No Rovo agent invocation verified
+- No MCP invocation verified
+- Admin enablement in Developer Space not verified
+
+### ❌ Distribution / submission
+- No production deployment
+- No judge installation link
+- No demo video
+- No Devpost submission
+- No Marketplace listing
 
 ---
 
 ## Judge Verification Path
 
 ```bash
-# 1. Install and run tests
+# 1. Backend tests (verified: 92 pass)
 cd codegeist-forge
 npm install
 npm test
 
-# 2. Judge quick start (verified):
-#    - 92 backend tests all pass
-#    - 7 frontend tests all pass
-#    - No LLM references in codebase
-#    - Deterministic verification implemented
-#    - Human confirmation enforced
+# 2. Frontend tests (verified: 7 pass)
+cd frontend
+npm install
+npm test -- --run
 
-# 3. Read docs/JUDGES.md for claim-to-test mapping
+# 3. Typecheck/build/manifest (verified)
+cd ..
+npm run typecheck
+cd frontend && npm run build
+cd .. && node scripts/validate-manifest.js
+
+# 4. Read docs/JUDGES.md for claim-to-test mapping and PASS/NOT VERIFIED status
 ```
 
 ---
@@ -202,10 +209,6 @@ Billing enabled: NO
 
 ## Conclusion
 
-Cordane is **complete and deployable** without any paid Forge LLM. The deterministic verification engine fully replaces model-dependent assessment. All code is committed, tested, and deployed to the development environment.
+Cordane's local implementation and automated checks are verified, and authenticated Forge CLI lint + development deployment succeeded. The deterministic verification engine replaces paid Forge LLM usage, and the code preserves the contract/control/evidence/amendment/human-decision/Jira-remediation/audit-receipt model.
 
-The remaining work (live Jira execution, distribution, video) depends on external access and is not blocked by budget or model availability.
-
----
-
-**Ready for Codegeist 2026 submission. No payment required.**
+The remaining work is external/live verification: Jira installation on a real site, scope approval, live KVS, live Jira workflow/readback, Rovo/MCP invocation, production deployment, judge installation link, demo video, and Devpost submission. These are **not verified** by this document.

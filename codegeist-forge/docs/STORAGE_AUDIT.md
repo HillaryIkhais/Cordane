@@ -55,7 +55,13 @@ against the published SDK type definitions, not assumed.
 
 `node scripts/validate-manifest.js` is provided; equivalently
 `@forge/manifest` `validate(false, manifestPath)` returns `success: true`.
-Checks run offline against Atlassian's packaged schema + validators:
+Checks run offline against Atlassian's packaged schema + validators.
+This is **not** the same as authenticated `forge lint`.
+
+**Current status (verified):** authenticated `npx @forge/cli@latest lint` passed
+("No issues found") and `forge deploy -e development` succeeded. Live Jira
+installation, KVS emulator/live KVS, live Jira workflow/readback, Rovo/MCP
+invocation, and production deployment remain **not verified**.
 
 - schema shape and `additionalProperties` rejection,
 - `modules.function` keys ≤23 chars; handler format `file.function`; handler
@@ -160,12 +166,15 @@ register → extract → review → evidence → verify → amend → impact jou
 
 ### What is NOT proven
 
-- The app has never been installed on a real Jira Cloud site. The Forge CLI
-  is not available in this environment, so `forge lint` and `forge install`
-  have not been run. Manifest correctness is argued from the documentation,
-  not observed.
-- The KVS emulator (`forge storage local start`) has not been run against
-  this code, because it requires Docker and the Forge CLI.
+- **Live Jira installation is not verified.** Authenticated `forge lint` passed
+  and `forge deploy -e development` succeeded, but the app has not been
+  confirmed installed/upgraded on a real Jira Cloud site, scope approval in
+  Jira Admin is not verified, and no live Jira workflow/readback has been run.
+- **Live KVS is not verified.** The KVS emulator (`forge storage local start`)
+  and live KVS behaviour have not been verified for this pass.
+- **Live Rovo/MCP/production are not verified.** No Rovo agent invocation,
+  no Atlassian MCP invocation, no production deployment, no judge installation
+  link, no demo video, no Devpost submission.
 - The end-to-end journey is exercised against the in-memory backend, which
   models the documented KVS semantics. It is not exercised against a live
   KVS.
