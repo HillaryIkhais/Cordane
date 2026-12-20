@@ -812,3 +812,43 @@ describe("review controls requires actual findings", () => {
   });
 });
 
+describe("Jira remediation identity", () => {
+  test("a contractual team label is never sent as a Jira assignee account ID", async () => {
+    const scenario = await buildScenario();
+    const control = scenario.controls.find((c) => c.clauseIdentifier === "8.2")!;
+    const memory = new MemoryJira();
+    let captured: { assigneeAccountId?: string; description?: string } | undefined;
+    const spyJira = {
+      searchIssues: (jql: string, max?: number) => memory.searchIssues(jql, max),
+      createIssue: async (input: any) => {
+        captured = input;
+        return memory.createIssue(input);
+      },
+      addComment: (key: string, body: string) => memory.addComment(key, body),
+      addLink: (a: string, t: string, b: string) => memory.addLink(a, t, b),
+      getIssue: (key: string) => memory.getIssue(key),
+    };
+
+    const u = scenario.store.begin();
+    await createRemediationIssue(
+      { controlId: control.controlId, projectKey: "SECOPS", issueType: "Task" },
+      u,
+      spyJira as any,
+      "alice"
+    );
+    await u.commit();
+
+    assert.ok(captured, "createIssue must have been called");
+    assert.equal(
+      captured!.assigneeAccountId,
+      undefined,
+      "'sec-ops' is a team label, not a Jira account ID; no assignee may be fabricated"
+    );
+    assert.match(
+      captured!.description ?? "",
+      /Internal owner \(team label, not a Jira account\): sec-ops/,
+      "the owner must still be preserved in the issue description"
+    );
+  });
+});
+

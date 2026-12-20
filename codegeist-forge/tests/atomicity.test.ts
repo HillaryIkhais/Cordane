@@ -15,7 +15,7 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 
-import { MemoryBackend, StorageLimitError, RevisionConflictError, KVS_LIMITS } from "../src/kvs/backend";
+import { ForgeBackend, MemoryBackend, StorageLimitError, RevisionConflictError, KVS_LIMITS } from "../src/kvs/backend";
 import { CordaneStore, KEYS, auditEntry, UnitOfWork } from "../src/kvs/store";
 import {
   ControlStatus,
@@ -334,6 +334,32 @@ describe("concurrency", () => {
     const next = store.begin();
     const rev = await next.claimRevision(CONTRACT_ID, current);
     assert.ok(rev > current + 1, "the burned revision is skipped");
+  });
+
+  test("message-only Forge KVS key-exists errors are skipped during revision claiming", async () => {
+    // Live Forge KVS does not attach a code to FAIL_IF_EXISTS violations; it
+    // throws a plain Error whose message is "Provided key already exists ...".
+    const data = new Map<string, unknown>();
+    const fakeKvs = {
+      get: async (key: string) => data.get(key),
+      set: async (key: string, value: unknown, opts?: { keyPolicy?: string }) => {
+        if (opts?.keyPolicy === "FAIL_IF_EXISTS" && data.has(key)) {
+          throw new Error("Provided key already exists and cannot be overwritten.");
+        }
+        data.set(key, value);
+      },
+      delete: async (key: string) => { data.delete(key); },
+    };
+    const backend = new ForgeBackend({ kvs: fakeKvs, WhereConditions: class {} } as any);
+    const store = new CordaneStore(backend);
+
+    const first = store.begin();
+    const second = store.begin();
+    const revA = await first.claimRevision(CONTRACT_ID, 0);
+    const revB = await second.claimRevision(CONTRACT_ID, 0);
+
+    assert.equal(revA, 1);
+    assert.equal(revB, 2, "a burned/occupied revision key must be skipped, not fatal");
   });
 
   test("the write lock serialises two concurrent mutations", async () => {

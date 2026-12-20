@@ -82,6 +82,8 @@ export async function createRemediationIssue(
     `Acceptance criteria: ${control.acceptanceCriteria.join("; ")}`,
     `Evidence required: ${control.requiredEvidence.join(", ") || "not specified"}`,
     `Risk: ${control.riskLevel} — ${control.riskReason}`,
+    `Responsible owner (contractual): ${control.responsibleParty ?? "not specified"}`,
+    `Internal owner (team label, not a Jira account): ${control.internalOwner ?? "not specified"}`,
   ].join("\n");
 
   let issue: JiraIssue;
@@ -106,7 +108,11 @@ export async function createRemediationIssue(
         `cordane-control-${control.controlId}`,
         `cordane-contract-${control.contractId}`,
       ],
-      assigneeAccountId: input.assigneeAccountId ?? control.internalOwner,
+      // `internalOwner` is a contractual team label (e.g. "sec-ops"), not a
+      // Jira account ID. Never send it as an assignee: Jira rejects it and a
+      // forced assignment would fabricate an identity. Record it in the
+      // description instead; assign only a real account ID when supplied.
+      assigneeAccountId: input.assigneeAccountId,
     });
   }
 

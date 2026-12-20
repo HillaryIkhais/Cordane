@@ -214,7 +214,12 @@ class ForgeTransactionBuilder implements TransactionBuilderLike {
 
 function isKeyExistsError(err: any): boolean {
   const code = err?.code ?? err?.errorCode ?? err?.statusCode;
-  return code === "KEY_EXISTS" || code === 409 || err?.name === "KeyExistsError";
+  if (code === "KEY_EXISTS" || code === 409 || err?.name === "KeyExistsError") return true;
+  // Live Forge KVS rejects FAIL_IF_EXISTS with a message-only error:
+  // "Provided key already exists and cannot be overwritten." Detect that too,
+  // otherwise claimRevision aborts instead of trying the next revision slot.
+  const message = String(err?.message ?? err?.error?.message ?? err?.errorMessage ?? "");
+  return /already exists|cannot be overwritten|key exists/i.test(message);
 }
 
 /* ------------------------------------------------------------------ */

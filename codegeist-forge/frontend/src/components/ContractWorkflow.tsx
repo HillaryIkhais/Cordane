@@ -442,7 +442,8 @@ export function ContractWorkflow({ onChanged }: { onChanged: () => Promise<void>
         // separate compare call. We only reach here after baseline checks.
         const registerV2 = await run<{ version: { versionId: string }; impact?: AmendmentImpact; priorVersionId?: string; warnings?: string[] }>(ACTIONS.REGISTER_CONTRACT, {
           counterparty: sampleCounterparty, title: sampleTitle, version: "v2", originalDocumentReference: "sample:northstar-v2", extractedText: SAMPLE_V2,
-          humanConfirmedStructuredResult,
+          // Same explicitly human-triggered fixed sample as V1 extraction above.
+          humanConfirmedStructuredResult: true,
         });
 
         let v2id: string;
