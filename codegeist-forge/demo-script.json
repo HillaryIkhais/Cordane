@@ -1,0 +1,79 @@
+{
+  "title": "Cordane - Contract Control Demo",
+  "timestamp": "2026-12-21T15:44:56.500318",
+  "scenes": [
+    {
+      "time": "0:00",
+      "narration": "Your Jira ticket says done. But did your team actually fulfill the contract?",
+      "visual": "Screen showing Jira dashboard with a 'Done' ticket",
+      "duration": 3
+    },
+    {
+      "time": "0:03",
+      "narration": "Cordane closes the gap between task completion and contractual fulfillment.",
+      "visual": "Cordane logo animation with contract/gear elements",
+      "duration": 3
+    },
+    {
+      "time": "0:06",
+      "narration": "Watch how Cordane handles a real amendment scenario.",
+      "visual": "Introduction slide with Northstar MSA title",
+      "duration": 2
+    },
+    {
+      "time": "0:08",
+      "narration": "Version 1: Vendor must notify of security incidents within 48 hours.",
+      "visual": "Contract clause 8.2 showing 48-hour requirement",
+      "duration": 4
+    },
+    {
+      "time": "0:12",
+      "narration": "Evidence verified for this control.",
+      "visual": "Cordane showing VERIFIED status with evidence",
+      "duration": 3
+    },
+    {
+      "time": "0:15",
+      "narration": "Then the amendment arrives: deadline changes to 24 hours.",
+      "visual": "Contract showing changed clause 8.2 with 24-hour requirement",
+      "duration": 4
+    },
+    {
+      "time": "0:19",
+      "narration": "Cordane's impact analysis shows: one affected control, one piece of stale evidence, and one untouched SOC 2 requirement.",
+      "visual": "Impact analysis showing affected vs unaffected controls",
+      "duration": 5
+    },
+    {
+      "time": "0:24",
+      "narration": "Human decision recorded: 'Reviewed clause 8.2 deadline change...'",
+      "visual": "Human approval gate with recorded decision",
+      "duration": 3
+    },
+    {
+      "time": "0:27",
+      "narration": "Targeted Jira remediation automatically created in SECOPS project.",
+      "visual": "Jira issue SECOPS-165 created with contractual obligation",
+      "duration": 4
+    },
+    {
+      "time": "0:31",
+      "narration": "New evidence submitted and deterministically verified.",
+      "visual": "Evidence submission and VERIFIED status update",
+      "duration": 3
+    },
+    {
+      "time": "0:34",
+      "narration": "Audit receipt generated with full amendment history.",
+      "visual": "Audit receipt showing before/after states",
+      "duration": 3
+    },
+    {
+      "time": "0:37",
+      "narration": "This is not a legal chatbot. This is verifiable contract compliance.",
+      "visual": "Summary slide with key capabilities",
+      "duration": 3
+    }
+  ],
+  "total_duration": 45
+}

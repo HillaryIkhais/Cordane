@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="#1F6F5C">
+  <!-- Contract document -->
+  <rect x="6" y="10" width="36" height="24" rx="4" fill="none" stroke="#1F6F5C" stroke-width="2"/>
+  <!-- Checkmark for compliance -->
+  <path d="M24 32l-8-8 3.5-3.5L24 25l9.5-9.5L37 16l-13 16z" fill="#1F6F5C"/>
+  <!-- Jira/gear element -->
+  <circle cx="24" cy="34" r="3" fill="#1F6F5C"/>
+  <!-- Evidence chain -->
+  <path d="M14 14l4-4 8 8-4 4-8-8z" fill="#1F6F5C"/>
+  <!-- Audit receipt -->
+  <rect x="28" y="28" width="4" height="4" fill="#1F6F5C"/>
+</svg>

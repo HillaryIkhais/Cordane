@@ -1,0 +1,41 @@
+
+# Cordane Product Demo Script
+
+## Scene 1: The Problem (0-15s)
+Show Jira dashboard with "Done" ticket
+Voice: "Your Jira ticket says done. But did your team actually fulfill the contract?"
+
+## Scene 2: Introduce Cordane (15-30s)
+Show Cordane Control Room
+Voice: "Cordane closes the gap between task completion and contractual fulfillment."
+
+## Scene 3: Version 1 Contract (30-45s)
+Show contract clause 8.2: "48-hour security incident notification"
+Voice: "In version 1, vendors must notify security incidents within 48 hours."
+
+## Scene 4: Evidence Verified (45-60s)
+Show Cordane showing VERIFIED status
+Voice: "Cordane verified the evidence against this requirement."
+
+## Scene 5: Amendment Arrives (60-75s)
+Show amendment changing 48h to 24h
+Voice: "Then the amendment arrives: deadline changes to 24 hours."
+
+## Scene 6: Impact Analysis (75-90s)
+Show impact propagation highlighting affected vs unaffected
+Voice: "One control affected, one piece of stale evidence, one untouched SOC 2 requirement. No collateral damage."
+
+## Scene 7: Human Decision (90-100s)
+Show human approval gate with recorded decision
+Voice: "Human decision recorded: reviewed clause 8.2 deadline change."
+
+## Scene 8: Jira Remediation (100-110s)
+Show Jira issue SECOPS-165 created
+Voice: "Targeted Jira remediation automatically created in SECOPS project."
+
+## Scene 9: Evidence Verification (110-120s)
+Show V2 evidence VERIFIED
+Voice: "New evidence deterministically verified against the 24-hour requirement."
+
+## Scene 10: The Invariant (120-130s)
+Voice: "No contractual commitment is considered fulfilled merely because someone closed a Jira issue. Cordane knows the difference."

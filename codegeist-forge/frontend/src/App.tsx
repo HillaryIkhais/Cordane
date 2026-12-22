@@ -10,6 +10,12 @@ import { ContractWorkflow } from "./components/ContractWorkflow";
 
 type View = "control-room" | "contract-detail" | "control-detail" | "amendment-impact";
 
+const NAV: Array<{ id: View; idx: string; label: string }> = [
+  { id: "control-room", idx: "01", label: "Control Room" },
+  { id: "contract-detail", idx: "02", label: "Contracts" },
+  { id: "amendment-impact", idx: "03", label: "Amendment Impact" },
+];
+
 export default function App() {
   const [view, setView] = useState<View>("control-room");
   const [contracts, setContracts] = useState<ContractSummary[]>([]);
@@ -66,67 +72,78 @@ export default function App() {
     setView("control-detail");
   }, []);
 
+  /** Surface on which each view sits: dark for overview, light for workspaces. */
+  const surface = view === "control-room" ? "surface-dark" : "surface-light";
+  const padClass = view === "control-room" ? "view-pad-wide" : "view-pad";
+
   return (
     <div className="app">
       <header className="app-header">
         <div className="brand">
-          <span className="brand-mark">◉</span>
+          <span className="brand-mark" aria-hidden="true">◉</span>
           <span className="brand-name">Cordane</span>
           <span className="brand-sub">Contract Control</span>
         </div>
-        <button className="btn" onClick={load} disabled={loading}>
-          {loading ? "Refreshing…" : "Refresh"}
-        </button>
+        <div className="app-header-actions">
+          <span className="header-meta">Jira · Forge</span>
+          <button className="btn" onClick={load} disabled={loading}>
+            {loading ? "Refreshing…" : "Refresh"}
+          </button>
+        </div>
       </header>
 
+      <nav className="app-nav" aria-label="Cordane sections">
+        {NAV.map((item) => (
+          <button
+            key={item.id}
+            className={view === item.id || (item.id === "contract-detail" && view === "control-detail") ? "active" : ""}
+            onClick={() => setView(item.id)}
+          >
+            <span className="idx">{item.idx}</span>
+            {item.label}
+          </button>
+        ))}
+      </nav>
+
       {error && (
-        <div className="app-error">
+        <div className="app-error" role="alert" style={{ margin: "16px 24px" }}>
           <strong>Cordane could not load its records.</strong>
           <div style={{ marginTop: 4 }}>{error}</div>
-          <div style={{ marginTop: 4, fontSize: 12, opacity: 0.8 }}>
+          <div style={{ marginTop: 4, fontSize: 12, opacity: 0.85 }}>
             No data is displayed because none could be read. Cordane never shows
             placeholder records in place of real ones.
           </div>
         </div>
       )}
 
-      <nav className="app-nav">
-        <button className={view === "control-room" ? "active" : ""} onClick={() => setView("control-room")}>
-          Control Room
-        </button>
-        <button className={view === "contract-detail" ? "active" : ""} onClick={() => setView("contract-detail")}>
-          Contracts
-        </button>
-        <button
-          className={view === "amendment-impact" ? "active" : ""}
-          onClick={() => setView("amendment-impact")}
-        >
-          Amendment Impact
-        </button>
-      </nav>
-
-      <main className="app-main">
-        {view === "control-room" && (
-          <ControlRoom
-            controls={controls}
-            impacts={impacts}
-            evidence={evidence}
-            onSelectControl={openControl}
-            onViewImpacts={() => setView("amendment-impact")}
-          />
-        )}
-        {view === "contract-detail" && (
-          <>
-            <ContractWorkflow onChanged={load} />
-            <ContractDetail contracts={contracts} controls={controls} />
-          </>
-        )}
-        {view === "control-detail" && selected && (
-          <ControlDetail control={selected} evidence={evidence} />
-        )}
-        {view === "amendment-impact" && (
-          <AmendmentImpactView impacts={impacts} controls={controls} />
-        )}
+      <main className={`app-main ${surface}`}>
+        <div key={view} className={`view-enter ${padClass}`}>
+          {view === "control-room" && (
+            <ControlRoom
+              controls={controls}
+              impacts={impacts}
+              evidence={evidence}
+              onSelectControl={openControl}
+              onViewImpacts={() => setView("amendment-impact")}
+            />
+          )}
+          {view === "contract-detail" && (
+            <>
+              <ContractWorkflow onChanged={load} />
+              <ContractDetail contracts={contracts} controls={controls} />
+            </>
+          )}
+          {view === "control-detail" && selected && (
+            <ControlDetail
+              control={selected}
+              evidence={evidence}
+              onBack={() => setView("control-room")}
+            />
+          )}
+          {view === "amendment-impact" && (
+            <AmendmentImpactView impacts={impacts} controls={controls} />
+          )}
+        </div>
       </main>
     </div>
   );

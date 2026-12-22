@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Cordane — Product Film</title>
+<style>
+  :root{
+    --bg:#0b0c0e; --surface:#121418; --surface2:#1a1d24; --border:#24272e;
+    --text:#e8e8ea; --muted:#8a8f98; --amber:#cc8b45; --amber2:#e0a86a;
+    --ok:#2ea043; --warn:#d4a017; --danger:#d73a49;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{width:100%;height:100%;background:#000;overflow:hidden}
+  body{font-family:"Inter","SF Pro Display",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--text);-webkit-font-smoothing:antialiased}
+  #stage{position:relative;width:1920px;height:1080px;overflow:hidden;background:var(--bg)}
+  .layer{position:absolute;inset:0;will-change:transform,opacity}
+  .center{display:flex;align-items:center;justify-content:center;flex-direction:column}
+
+  /* vignette + grain */
+  .vignette{position:absolute;inset:0;pointer-events:none;z-index:90;
+    background:radial-gradient(ellipse at center, rgba(0,0,0,0) 55%, rgba(0,0,0,.55) 100%)}
+  .glow{position:absolute;border-radius:50%;filter:blur(120px);pointer-events:none}
+
+  /* masked text rise */
+  .rise{overflow:hidden;display:block}
+  .rise > span{display:block;will-change:transform}
+
+  /* screenshot card */
+  .card3d{position:absolute;transform-style:preserve-3d;will-change:transform,opacity;
+    border-radius:18px;overflow:hidden;
+    box-shadow:0 60px 120px -30px rgba(0,0,0,.85), 0 0 0 1px rgba(255,255,255,.06)}
+  .card3d img{display:block;width:100%;height:auto}
+
+  /* callout */
+  .callout{position:absolute;display:flex;align-items:center;gap:14px;will-change:transform,opacity}
+  .callout .dot{width:14px;height:14px;border-radius:50%;background:var(--amber);box-shadow:0 0 0 6px rgba(204,139,69,.18)}
+  .callout .line{height:2px;background:linear-gradient(90deg,var(--amber),rgba(204,139,69,0));border-radius:2px}
+  .callout .txt{font-size:26px;font-weight:600;letter-spacing:.2px;color:#fff;white-space:nowrap;
+    background:rgba(11,12,14,.78);padding:10px 18px;border-radius:12px;border:1px solid rgba(255,255,255,.1);backdrop-filter:blur(8px)}
+
+  /* chain nodes */
+  .chain{position:absolute;display:flex;align-items:center;gap:0}
+  .node{position:relative;display:flex;flex-direction:column;align-items:center;gap:16px;will-change:transform,opacity}
+  .node .bubble{width:150px;height:150px;border-radius:34px;display:flex;align-items:center;justify-content:center;
+    background:linear-gradient(160deg,#1b1e25,#121418);border:1px solid var(--border);
+    box-shadow:0 30px 60px -25px rgba(0,0,0,.8), inset 0 1px 0 rgba(255,255,255,.05)}
+  .node .ico{font-size:56px;line-height:1}
+  .node .lbl{font-size:22px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;color:var(--muted)}
+  .node.lit .bubble{border-color:var(--amber);box-shadow:0 30px 70px -25px rgba(204,139,69,.45), inset 0 1px 0 rgba(255,255,255,.08)}
+  .node.lit .lbl{color:var(--amber2)}
+  .beam{width:74px;height:4px;background:var(--border);border-radius:4px;position:relative;overflow:hidden;margin-bottom:56px}
+  .beam .fill{position:absolute;left:0;top:0;bottom:0;width:0%;background:linear-gradient(90deg,var(--amber),var(--amber2));border-radius:4px}
+
+  /* final */
+  .fin-line{font-size:52px;font-weight:800;letter-spacing:-1.2px;line-height:1.18;text-align:center;max-width:1500px}
+  .fin-line .dim{color:var(--muted)}
+  .fin-line .hot{color:var(--amber2)}
+
+  .badge{display:inline-flex;align-items:center;gap:10px;font-size:24px;font-weight:700;letter-spacing:1.5px;
+    text-transform:uppercase;color:var(--amber2);border:1px solid rgba(204,139,69,.4);
+    background:rgba(204,139,69,.08);padding:12px 26px;border-radius:999px}
+
+  .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+</style>
+</head>
+<body>
+<div id="stage">
+
+  <!-- backdrop -->
+  <div class="layer" id="bgLayer" style="z-index:0">
+    <div class="glow" id="g1" style="width:900px;height:900px;background:rgba(204,139,69,.16);left:-200px;top:-300px"></div>
+    <div class="glow" id="g2" style="width:760px;height:760px;background:rgba(46,160,67,.10);right:-180px;bottom:-260px"></div>
+    <div class="glow" id="g3" style="width:600px;height:600px;background:rgba(167,139,250,.08);left:55%;top:40%"></div>
+  </div>
+
+  <!-- SCENE 1: hook — the DONE checkbox -->
+  <div class="layer center" id="s1" style="z-index:10">
+    <div id="s1cb" style="will-change:transform,opacity">
+      <div id="s1box" style="width:170px;height:170px;border-radius:36px;background:linear-gradient(160deg,#1b1e25,#121418);
+        border:3px solid var(--border);display:flex;align-items:center;justify-content:center;position:relative;will-change:transform">
+        <svg id="s1tick" width="96" height="96" viewBox="0 0 96 96" fill="none" style="position:absolute">
+          <path id="s1path" d="M24 50 L42 68 L74 30" stroke="#2ea043" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </div>
+      <div class="rise" style="margin-top:44px"><span id="s1txt" style="font-size:76px;font-weight:800;letter-spacing:-2px">Jira says done.</span></div>
+    </div>
+    <!-- crack overlay -->
+    <svg id="s1crack" width="1920" height="1080" viewBox="0 0 1920 1080" style="position:absolute;inset:0;pointer-events:none;opacity:0">
+      <g stroke="#d73a49" stroke-width="4" fill="none" stroke-linecap="round">
+        <path d="M820 380 L880 470 L840 560 L930 620"/>
+        <path d="M1100 400 L1040 490 L1090 580 L1010 640"/>
+        <path d="M880 470 L760 500"/>
+        <path d="M1040 490 L1170 520"/>
+      </g>
+    </svg>
+  </div>
+
+  <!-- SCENE 2: problem -->
+  <div class="layer center" id="s2" style="z-index:11;opacity:0">
+    <div class="rise"><span id="s2a" style="font-size:92px;font-weight:800;letter-spacing:-2.5px;line-height:1.12">But the contract</span></div>
+    <div class="rise"><span id="s2b" style="font-size:92px;font-weight:800;letter-spacing:-2.5px;line-height:1.12">wasn't <span style="color:var(--amber2)">fulfilled</span>.</span></div>
+    <div class="rise" style="margin-top:38px"><span id="s2c" style="font-size:38px;font-weight:600;color:var(--muted);letter-spacing:.4px">Task status is not contractual obligation.</span></div>
+  </div>
+
+  <!-- SCENE 3: Cordane reveal -->
+  <div class="layer center" id="s3" style="z-index:12;opacity:0">
+    <div id="s3mark" style="width:190px;height:190px;border-radius:52px;background:linear-gradient(160deg,var(--amber2),var(--amber));
+      display:flex;align-items:center;justify-content:center;box-shadow:0 50px 110px -30px rgba(204,139,69,.6);will-change:transform">
+      <div style="width:78px;height:78px;border-radius:50%;border:12px solid #0b0c0e"></div>
+    </div>
+    <div class="rise" style="margin-top:46px"><span id="s3t" style="font-size:88px;font-weight:800;letter-spacing:-2.5px">Cordane</span></div>
+    <div class="rise" style="margin-top:10px"><span id="s3s" style="font-size:34px;font-weight:700;letter-spacing:6px;text-transform:uppercase;color:var(--amber2)">Contract Control</span></div>
+  </div>
+
+  <!-- SCENE 4: Control Room UI (real screenshot, 3D card + parallax) -->
+  <div class="layer" id="s4" style="z-index:14;opacity:0;perspective:2200px">
+    <div class="card3d" id="s4card" style="width:1150px;left:385px;top:54px">
+      <img src="assets/control-room.png" alt="Cordane Control Room" />
+    </div>
+    <div class="callout" id="s4c1" style="left:200px;top:760px;opacity:0">
+      <div class="dot"></div><div class="line" style="width:70px"></div>
+      <div class="txt">2 active controls, all verified</div>
+    </div>
+    <div class="callout" id="s4c2" style="right:200px;top:250px;opacity:0;flex-direction:row-reverse">
+      <div class="dot"></div><div class="line" style="width:70px;background:linear-gradient(270deg,var(--amber),rgba(204,139,69,0))"></div>
+      <div class="txt">1 stale evidence flagged automatically</div>
+    </div>
+  </div>
+
+  <!-- SCENE 5: Amendment Impact UI -->
+  <div class="layer" id="s5" style="z-index:15;opacity:0;perspective:2200px">
+    <div class="card3d" id="s5card" style="width:1150px;left:385px;top:54px">
+      <img src="assets/amendment.png" alt="Amendment Impact" />
+    </div>
+    <div class="callout" id="s5c1" style="left:230px;top:760px;opacity:0">
+      <div class="dot"></div><div class="line" style="width:70px"></div>
+      <div class="txt">Clause 8.2: <span style="color:#ff7b86">48h</span> → <span style="color:#4ade80">24h</span></div>
+    </div>
+    <div class="callout" id="s5c2" style="right:200px;top:230px;opacity:0;flex-direction:row-reverse">
+      <div class="dot"></div><div class="line" style="width:70px;background:linear-gradient(270deg,var(--amber),rgba(204,139,69,0))"></div>
+      <div class="txt">Human decision required — never automated</div>
+    </div>
+  </div>
+
+  <!-- SCENE 6: the chain -->
+  <div class="layer" id="s6" style="z-index:16;opacity:0">
+    <div class="chain" id="s6chain" style="left:50%;top:340px;transform:translateX(-50%)">
+      <div class="node" id="n0"><div class="bubble"><div class="ico">§</div></div><div class="lbl">Clause</div></div>
+      <div class="beam"><div class="fill" id="b0"></div></div>
+      <div class="node" id="n1"><div class="bubble"><div class="ico">⚖</div></div><div class="lbl">Obligation</div></div>
+      <div class="beam"><div class="fill" id="b1"></div></div>
+      <div class="node" id="n2"><div class="bubble"><div class="ico">🛡</div></div><div class="lbl">Control</div></div>
+      <div class="beam"><div class="fill" id="b2"></div></div>
+      <div class="node" id="n3"><div class="bubble"><div class="ico">📎</div></div><div class="lbl">Evidence</div></div>
+      <div class="beam"><div class="fill" id="b3"></div></div>
+      <div class="node" id="n4"><div class="bubble"><div class="ico">✓</div></div><div class="lbl">Receipt</div></div>
+    </div>
+    <div class="rise" style="position:absolute;left:0;right:0;top:680px;text-align:center"><span id="s6t" style="font-size:46px;font-weight:700;letter-spacing:-.5px;color:var(--muted)">Every claim traces to proof.</span></div>
+  </div>
+
+  <!-- SCENE 7: close -->
+  <div class="layer center" id="s7" style="z-index:17;opacity:0">
+    <div class="fin-line" id="s7a"><span class="dim">No contractual commitment fulfilled</span></div>
+    <div class="fin-line" id="s7b" style="margin-top:6px"><span class="dim">because Jira says </span><span class="hot">done</span><span class="dim">.</span></div>
+    <div class="rise" style="margin-top:64px"><span id="s7badge" style="display:inline-flex"><span class="badge">◉ Cordane · Runs on Atlassian</span></span></div>
+  </div>
+
+  <div class="vignette"></div>
+</div>
+
+<script>
+/* ============ deterministic core ============ */
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+const rnd = mulberry32(20261222);
+const clamp=(x,a,b)=>x<a?a:x>b?b:x;
+const lerp=(a,b,t)=>a+(b-a)*t;
+const inv=(a,b,x)=>b===a?0:clamp((x-a)/(b-a),0,1);
+// easings
+const io=t=>t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2;
+const out=t=>1-Math.pow(1-t,3);
+const o5=t=>1-Math.pow(1-t,5);
+const expo=t=>t>=1?1:1-Math.pow(2,-10*t);
+const inQ=t=>t*t;
+// spring step response: damped, ratio ~0.72+
+function step(tau,f,z){if(tau<=0)return 0;const w=2*Math.PI*f;const wd=w*Math.sqrt(1-z*z);
+  return 1-Math.exp(-z*w*tau)*(Math.cos(wd*tau)+(z*w/wd)*Math.sin(wd*tau))}
+function spring(t,t0,f,z){return step(t-t0,f,z)}
+// keyframe camera: [t, zoom, x, y] eased segments, zoom in log space
+function cam(keys,t){
+  if(t<=keys[0][0])return[keys[0][1],keys[0][2],keys[0][3]];
+  for(let i=0;i<keys.length-1;i++){
+    const a=keys[i],b=keys[i+1];
+    if(t<=b[0]){const u=io(inv(a[0],b[0],t));
+      return[lerp(a[1],b[1],u),lerp(a[2],b[2],u),lerp(a[3],b[3],u)];}
+  }
+  const L=keys[keys.length-1];return[L[1],L[2],L[3]];
+}
+const $=id=>document.getElementById(id);
+function set(el,o){if(!el)return;if(o.op!==undefined)el.style.opacity=o.op;
+  if(o.tr!==undefined)el.style.transform=o.tr;}
+
+/* ============ scene timing (seconds) ============ */
+const T = 47;
+const SC = {
+  s1:{a:0.0,  b:4.4},
+  s2:{a:4.4,  b:9.2},
+  s3:{a:9.2,  b:14.0},
+  s4:{a:14.0, b:25.0},
+  s5:{a:25.0, b:35.5},
+  s6:{a:35.5, b:41.5},
+  s7:{a:41.5, b:47.0}
+};
+const CUTS=[SC.s2.a,SC.s3.a,SC.s4.a,SC.s5.a,SC.s6.a,SC.s7.a];
+
+/* ============ master seek ============ */
+window.seek = function(t){
+  t = clamp(t,0,T);
+
+  /* backdrop drift + beat punch */
+  const beat = t*2; // 120bpm
+  const punch = 1 + 0.010*Math.exp(-((beat%1))*3) * (t>9.2?1:0.4);
+  set($('bgLayer'),{tr:`scale(${punch}) translate(${Math.sin(t*.35)*12}px,${Math.cos(t*.28)*9}px)`});
+  set($('g1'),{tr:`translate(${Math.sin(t*.5)*40}px,${Math.cos(t*.4)*30}px)`});
+  set($('g2'),{tr:`translate(${Math.cos(t*.45)*-36}px,${Math.sin(t*.33)*26}px)`});
+
+  /* ---------- SCENE 1: 0.0 – 4.4 ---------- */
+  {
+    const T0=SC.s1.a, lt=t-T0;
+    const vis = t>=T0-0.2 && t<SC.s1.b+0.5;
+    set($('s1'),{op: vis?1:0});
+    if(vis){
+      // box springs in, tick draws, then shakes and cracks
+      const inS = spring(lt,0.15,3.2,0.72);
+      const tickP = clamp(inv(0.7,1.25,lt),0,1);
+      const shake = lt>2.6 ? Math.sin((lt-2.6)*46)*Math.exp(-(lt-2.6)*7)*16 : 0;
+      const crack = clamp(inv(2.75,3.1,lt),0,1);
+      const exit = clamp(inv(3.9,4.4,lt),0,1);
+      set($('s1cb'),{op:(1-exit),tr:`translateY(${lerp(60,0,inS)-exit*90}px) scale(${lerp(.7,1,inS)*(1+shake*.004)})`});
+      set($('s1box'),{tr:`rotate(${shake}deg) scale(${1+crack*.06})`,op:1-crack*.9});
+      // tick path draw via dashoffset
+      const path=$('s1path'); if(path){const L=140;path.style.strokeDasharray=L;path.style.strokeDashoffset=L*(1-tickP)}
+      set($('s1tick'),{op:tickP>0?1-crack:0});
+      set($('s1txt'),{tr:`translateY(${lerp(110,0,o5(clamp(inv(0.4,1.1,lt),0,1)))}px)`});
+      set($('s1crack'),{op:crack*(1-exit)});
+    }
+  }
+
+  /* ---------- SCENE 2: 4.4 – 9.2 ---------- */
+  {
+    const T0=SC.s2.a, lt=t-T0;
+    const vis = t>=T0-0.3 && t<SC.s2.b+0.5;
+    set($('s2'),{op: vis?1:0});
+    if(vis){
+      const a=spring(lt,0.15,3.0,0.74), b=spring(lt,0.38,3.0,0.74), c=spring(lt,0.72,3.0,0.78);
+      const exit=clamp(inv(8.7,9.2,lt),0,1);
+      set($('s2'),{op:1-exit});
+      set($('s2a'),{tr:`translateY(${lerp(120,0,a)}px)`,op:clamp(a*1.4,0,1)});
+      set($('s2b'),{tr:`translateY(${lerp(120,0,b)}px)`,op:clamp(b*1.4,0,1)});
+      set($('s2c'),{tr:`translateY(${lerp(60,0,c)}px)`,op:clamp(c*1.4,0,1)*(1-exit)});
+      // words drift apart slightly (parallax)
+      set($('s2a'),{tr:`translate(${lerp(0,-18,c)}px,${lerp(120,0,a)}px)`});
+      set($('s2b'),{tr:`translate(${lerp(0,18,c)}px,${lerp(120,0,b)}px)`});
+    }
+  }
+
+  /* ---------- SCENE 3: 9.2 – 14.0 ---------- */
+  {
+    const T0=SC.s3.a, lt=t-T0;
+    const vis = t>=T0-0.3 && t<SC.s3.b+0.5;
+    set($('s3'),{op: vis?1:0});
+    if(vis){
+      const m=spring(lt,0.1,3.0,0.70), tt=spring(lt,0.45,3.1,0.74), ss=spring(lt,0.7,3.1,0.78);
+      const exit=clamp(inv(13.5,14.0,lt),0,1);
+      set($('s3'),{op:1-exit});
+      set($('s3mark'),{tr:`translateY(${lerp(80,0,m)}px) scale(${lerp(.4,1,m)}) rotate(${lerp(-40,0,m)}deg)`,op:clamp(m*1.3,0,1)});
+      set($('s3t'),{tr:`translateY(${lerp(110,0,tt)}px)`,op:clamp(tt*1.3,0,1)});
+      set($('s3s'),{tr:`translateY(${lerp(70,0,ss)}px) scale(${lerp(.9,1,ss)})`,op:clamp(ss*1.3,0,1)});
+    }
+  }
+
+  /* ---------- SCENE 4: 14.0 – 25.0 (real Control Room UI) ---------- */
+  {
+    const T0=SC.s4.a, lt=t-T0;
+    const vis = t>=T0-0.3 && t<SC.s4.b+0.4;
+    set($('s4'),{op: vis?1:0});
+    if(vis){
+      const enter=spring(lt,0.2,2.6,0.76);
+      const exit=clamp(inv(24.6,25.0,lt),0,1);
+      set($('s4'),{op:1-exit});
+      // 3D card: rotateY settles, gentle parallax float
+      const ry = lerp(-26,0,enter) + Math.sin(lt*.6)*1.6;
+      const rx = lerp(6,0,enter) + Math.cos(lt*.5)*1.2;
+      const y  = lerp(120,0,enter) + Math.sin(lt*.7)*6 - exit*70;
+      const sc = lerp(.82,1,enter);
+      set($('s4card'),{tr:`translateY(${y}px) rotateX(${rx}deg) rotateY(${ry}deg) scale(${sc})`,op:clamp(enter*1.3,0,1)*(1-exit)});
+      // camera: slow push-in + drift
+      const [cz,cx,cy]=cam([[14,1.0,0,0],[19,1.06,-24,10],[25,1.10,18,-8]],t);
+      set($('s4'),{tr:`translate(${cx}px,${cy}px) scale(${cz})`});
+      // callouts
+      const c1=spring(lt,1.6,3.2,0.74), c2=spring(lt,2.6,3.2,0.74);
+      set($('s4c1'),{tr:`translateX(${lerp(-70,0,c1)}px)`,op:clamp(c1*1.3,0,1)*(1-exit)});
+      set($('s4c2'),{tr:`translateX(${lerp(70,0,c2)}px)`,op:clamp(c2*1.3,0,1)*(1-exit)});
+    }
+  }
+
+  /* ---------- SCENE 5: 25.0 – 35.5 (real Amendment UI) ---------- */
+  {
+    const T0=SC.s5.a, lt=t-T0;
+    const vis = t>=T0-0.3 && t<SC.s5.b+0.4;
+    set($('s5'),{op: vis?1:0});
+    if(vis){
+      const enter=spring(lt,0.2,2.6,0.76);
+      const exit=clamp(inv(35.1,35.5,lt),0,1);
+      set($('s5'),{op:1-exit});
+      const ry = lerp(26,0,enter) + Math.sin(lt*.55)*1.5;
+      const rx = lerp(-5,0,enter) + Math.cos(lt*.45)*1.1;
+      const y  = lerp(120,0,enter) + Math.sin(lt*.65)*6 - exit*70;
+      const sc = lerp(.82,1,enter);
+      set($('s5card'),{tr:`translateY(${y}px) rotateX(${rx}deg) rotateY(${ry}deg) scale(${sc})`,op:clamp(enter*1.3,0,1)*(1-exit)});
+      const [cz,cx,cy]=cam([[25,1.0,0,0],[30,1.06,22,-10],[35.5,1.10,-16,8]],t);
+      set($('s5'),{tr:`translate(${cx}px,${cy}px) scale(${cz})`});
+      const c1=spring(lt,1.7,3.2,0.74), c2=spring(lt,2.8,3.2,0.74);
+      set($('s5c1'),{tr:`translateX(${lerp(-70,0,c1)}px)`,op:clamp(c1*1.3,0,1)*(1-exit)});
+      set($('s5c2'),{tr:`translateX(${lerp(70,0,c2)}px)`,op:clamp(c2*1.3,0,1)*(1-exit)});
+    }
+  }
+
+  /* ---------- SCENE 6: 35.5 – 41.5 (chain) ---------- */
+  {
+    const T0=SC.s6.a, lt=t-T0;
+    const vis = t>=T0-0.3 && t<SC.s6.b+0.4;
+    set($('s6'),{op: vis?1:0});
+    if(vis){
+      const exit=clamp(inv(41.1,41.5,lt),0,1);
+      set($('s6'),{op:1-exit});
+      // nodes light in sequence, beams fill between
+      for(let i=0;i<5;i++){
+        const n=spring(lt,0.15+i*0.55,3.4,0.72);
+        set($('n'+i),{tr:`translateY(${lerp(70,0,n)}px) scale(${lerp(.6,1,n)})`,op:clamp(n*1.4,0,1)});
+        $('n'+i)?.classList.toggle('lit', n>0.55);
+        if(i<4){
+          const f=clamp(inv(0.45+i*0.55, 0.9+i*0.55, lt),0,1);
+          const fill=$('b'+i); if(fill) fill.style.width=(f*100)+'%';
+        }
+      }
+      const tt=spring(lt,2.7,3.0,0.78);
+      set($('s6t'),{tr:`translateY(${lerp(60,0,tt)}px)`,op:clamp(tt*1.3,0,1)*(1-exit)});
+      const [cz,cy]=cam([[35.5,0.94,0],[38.5,1.0,6],[41.5,1.04,-4]],t);
+      set($('s6chain'),{tr:`translateX(-50%) scale(${cz}) translateY(${cy}px)`});
+    }
+  }
+
+  /* ---------- SCENE 7: 41.5 – 47.0 (close) ---------- */
+  {
+    const T0=SC.s7.a, lt=t-T0;
+    const vis = t>=T0-0.3;
+    set($('s7'),{op: vis?1:0});
+    if(vis){
+      const a=spring(lt,0.15,3.0,0.76), b=spring(lt,0.4,3.0,0.76), bd=spring(lt,1.1,3.0,0.78);
+      set($('s7a'),{tr:`translateY(${lerp(70,0,a)}px)`,op:clamp(a*1.3,0,1)});
+      set($('s7b'),{tr:`translateY(${lerp(70,0,b)}px)`,op:clamp(b*1.3,0,1)});
+      set($('s7badge'),{tr:`translateY(${lerp(50,0,bd)}px) scale(${lerp(.8,1,bd)})`,op:clamp(bd*1.3,0,1)});
+      const [cz,cy]=cam([[41.5,0.96,0],[44,1.0,4],[47,1.03,-3]],t);
+      set($('s7'),{tr:`translateY(${cy}px) scale(${cz})`});
+    }
+  }
+};
+
+/* ============ ready ============ */
+(async function(){
+  const imgs=[...document.images];
+  await Promise.all(imgs.map(i=>i.complete?Promise.resolve():new Promise(r=>{i.onload=i.onerror=r})));
+  await document.fonts.ready;
+  window.seek(0);
+  window.ready = true;
+})();
+</script>
+</body>
+</html>

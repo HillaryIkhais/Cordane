@@ -1,0 +1,43 @@
+1
+00:00:00,200 --> 00:00:02,600
+Your Jira ticket says done.
+
+2
+00:00:02,600 --> 00:00:05,000
+But did your team actually fulfill the contract?
+
+3
+00:00:04,500 --> 00:00:07,400
+Task status is not contractual obligation.
+
+4
+00:00:09,300 --> 00:00:12,300
+Cordane is the contract control room for Jira.
+
+5
+00:00:14,200 --> 00:00:16,900
+Two active controls, all verified.
+
+6
+00:00:16,900 --> 00:00:19,800
+One piece of evidence flagged stale automatically.
+
+7
+00:00:25,200 --> 00:00:28,400
+Clause 8.2 changed from 48 hours to 24.
+
+8
+00:00:28,400 --> 00:00:31,800
+A human decides, never the machine.
+
+9
+00:00:35,600 --> 00:00:38,600
+Clause, obligation, control, evidence, receipt.
+
+10
+00:00:38,600 --> 00:00:41,600
+Every claim traces to proof.
+
+11
+00:00:41,600 --> 00:00:45,400
+No contractual commitment fulfilled because Jira says done.

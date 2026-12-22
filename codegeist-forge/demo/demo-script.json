@@ -1,0 +1,76 @@
+{
+  "title": "Cordane - Contract Control Product Demo",
+  "duration": "2:30",
+  "scenes": [
+    {
+      "id": 1,
+      "time": "00:00-00:10",
+      "title": "The Problem",
+      "narration": "Your Jira ticket says done. But did your team actually fulfill the contractual obligations?",
+      "visual": "Show Jira dashboard with 'Done' ticket badge next to contract requirements"
+    },
+    {
+      "id": 2,
+      "time": "00:10-00:25",
+      "title": "Enter Cordane",
+      "narration": "Cordane - a Jira Forge app that closes the gap between task completion and contractual fulfillment.",
+      "visual": "Cordane logo animation with contract/gear/evidence elements"
+    },
+    {
+      "id": 3,
+      "time": "00:25-00:45",
+      "title": "Version 1 - Original Agreement",
+      "narration": "Original clause: vendor must notify security incidents within 48 hours. Evidence verified.",
+      "visual": "Contract clause 8.2 showing 48-hour requirement, VERIFIED status in Cordane"
+    },
+    {
+      "id": 4,
+      "time": "00:45-01:05",
+      "title": "The Amendment",
+      "narration": "Amendment arrives changing deadline from 48 hours to 24 hours.",
+      "visual": "Contract showing changed clause 8.2 with 24-hour requirement"
+    },
+    {
+      "id": 5,
+      "time": "01:05-01:25",
+      "title": "Impact Analysis",
+      "narration": "Cordane's impact analysis shows: one affected control, one piece of stale evidence, one untouched SOC 2 requirement. No collateral damage.",
+      "visual": "Impact propagation showing affected vs unaffected controls with reasons"
+    },
+    {
+      "id": 6,
+      "time": "01:25-01:40",
+      "title": "Human Decision",
+      "narration": "Authenticated human decision recorded: 'Reviewed clause 8.2 deadline change...'",
+      "visual": "Human approval gate with recorded decision and timestamp"
+    },
+    {
+      "id": 7,
+      "time": "01:40-01:55",
+      "title": "Jira Remediation",
+      "narration": "Targeted Jira remediation automatically created in SECOPS project with the contractual obligation.",
+      "visual": "Jira issue SECOPS-165 created with detailed obligation description"
+    },
+    {
+      "id": 8,
+      "time": "01:55-02:10",
+      "title": "Evidence Verification",
+      "narration": "New evidence deterministically verified against the 24-hour requirement.",
+      "visual": "Evidence submission and VERIFIED status update with grounded excerpts"
+    },
+    {
+      "id": 9,
+      "time": "02:10-02:25",
+      "title": "Audit Receipt",
+      "narration": "Complete audit receipt generated with amendment history and verification outcomes.",
+      "visual": "Audit receipt showing before/after states, evidence history, and linked Jira issue"
+    },
+    {
+      "id": 10,
+      "time": "02:25-02:30",
+      "title": "The Invariant",
+      "narration": "No contractual commitment is considered fulfilled merely because someone closed a Jira issue. Cordane knows the difference.",
+      "visual": "Summary slide with Cordane logo and tagline"
+    }
+  ]
+}

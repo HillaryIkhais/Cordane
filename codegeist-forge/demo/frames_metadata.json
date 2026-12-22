@@ -1,0 +1,72 @@
+[
+  {
+    "scene": 1,
+    "title": "The Problem",
+    "time": "00:00-00:10",
+    "scene_time": 0,
+    "duration": 10
+  },
+  {
+    "scene": 2,
+    "title": "Enter Cordane",
+    "time": "00:10-00:25",
+    "scene_time": 10,
+    "duration": 10
+  },
+  {
+    "scene": 3,
+    "title": "Version 1 - Original Agreement",
+    "time": "00:25-00:45",
+    "scene_time": 25,
+    "duration": 10
+  },
+  {
+    "scene": 4,
+    "title": "The Amendment",
+    "time": "00:45-01:05",
+    "scene_time": 45,
+    "duration": 10
+  },
+  {
+    "scene": 5,
+    "title": "Impact Analysis",
+    "time": "01:05-01:25",
+    "scene_time": 65,
+    "duration": 10
+  },
+  {
+    "scene": 6,
+    "title": "Human Decision",
+    "time": "01:25-01:40",
+    "scene_time": 85,
+    "duration": 10
+  },
+  {
+    "scene": 7,
+    "title": "Jira Remediation",
+    "time": "01:40-01:55",
+    "scene_time": 100,
+    "duration": 10
+  },
+  {
+    "scene": 8,
+    "title": "Evidence Verification",
+    "time": "01:55-02:10",
+    "scene_time": 115,
+    "duration": 10
+  },
+  {
+    "scene": 9,
+    "title": "Audit Receipt",
+    "time": "02:10-02:25",
+    "scene_time": 130,
+    "duration": 10
+  },
+  {
+    "scene": 10,
+    "title": "The Invariant",
+    "time": "02:25-02:30",
+    "scene_time": 145,
+    "duration": 10
+  }
+]

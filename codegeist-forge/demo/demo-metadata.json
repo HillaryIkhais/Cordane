@@ -1,0 +1,57 @@
+{
+  "title": "Cordane - Contract Control Product Demo",
+  "duration": "2:30",
+  "description": "\n    Cordane - A Jira Forge App for Contractual Fulfillment Verification\n\n    PROBLEM: Your Jira ticket says done. But did your team actually fulfill the contractual obligations?\n\n    SOLUTION: Cordane closes the gap between task completion and contractual fulfillment.\n\n    WORKFLOW:\n    1. Register contract version with human-verified clauses\n    2. Submit evidence for operational controls\n    3. Amendment arrives - Cordane detects consequential changes\n    4. Impact analysis shows: affected controls, stale evidence, preserved evidence\n    5. Human decision recorded with authentication\n    6. Jira remediation auto-created with contractual obligation\n    7. Evidence verified deterministically\n    8. Audit receipt generated with full history\n\n    LIVE PROOF:\n    - App deployed production v2.4.0\n    - Live installation on one-atlas-v8m4m.atlassian.net\n    - Real Jira issue SECOPS-165 created\n    - 94/94 tests passing\n    - Zero LLM - deterministic verification only\n    ",
+  "scenes": [
+    {
+      "time": "0:00-0:10",
+      "title": "The Problem",
+      "content": "Jira dashboard showing 'Done' ticket badge next to contract requirements"
+    },
+    {
+      "time": "0:10-0:25",
+      "title": "Cordane Control Room",
+      "content": "Cordane dashboard showing active controls, verification status, and evidence"
+    },
+    {
+      "time": "0:25-0:45",
+      "title": "Version 1 - Original Agreement",
+      "content": "Contract clause 8.2: 48-hour security incident notification requirement, VERIFIED status"
+    },
+    {
+      "time": "0:45-1:05",
+      "title": "The Amendment",
+      "content": "Amendment changing deadline from 48 hours to 24 hours"
+    },
+    {
+      "time": "1:05-1:25",
+      "title": "Impact Analysis",
+      "content": "One affected control, one piece of stale evidence, one untouched SOC 2 requirement - no collateral damage"
+    },
+    {
+      "time": "1:25-1:40",
+      "title": "Human Decision",
+      "content": "Authenticated human decision recorded: 'Reviewed clause 8.2 deadline change...'"
+    },
+    {
+      "time": "1:40-1:55",
+      "title": "Jira Remediation",
+      "content": "Jira issue SECOPS-165 created with contractual obligation description"
+    },
+    {
+      "time": "1:55-2:10",
+      "title": "Evidence Verification",
+      "content": "NEW evidence deterministically verified against 24-hour requirement"
+    },
+    {
+      "time": "2:10-2:20",
+      "title": "Audit Receipt",
+      "content": "Complete audit receipt with amendment history and verification outcomes"
+    },
+    {
+      "time": "2:20-2:30",
+      "title": "The Invariant",
+      "content": "No contractual commitment fulfilled merely because Jira ticket is closed. Cordane knows the difference."
+    }
+  ]
+}
