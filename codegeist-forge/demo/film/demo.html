@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=1920,initial-scale=1.0" />
+  <title>Cordane — Product Demo</title>
+  <style>
+    :root{
+      --bg:#0b0c0e; --surface:#121418; --surface2:#1a1d24; --border:#24272e;
+      --text:#e8e8ea; --muted:#8a8f98; --amber:#cc8b45; --amber2:#e0a86a;
+      --ok:#2ea043; --warn:#d4a017; --danger:#d73a49;
+      --red:#f04438; --acid:#d7ff55; --bone:#f3f0e8; --ink:#0b0c0e; --graphite:#25272a;
+      --line:#d7d3ca; --dline:#303236;
+      --acid-bg:#d7ff551a; --red-bg:#f044381a;
+    }
+    *{box-sizing:border-box;margin:0;padding:0}
+    html,body{width:100%;height:100%;background:var(--bg);overflow:hidden;font-family:"Geist Sans","SF Pro Text",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--text);-webkit-font-smoothing:antialiased}
+    #stage{position:relative;width:1920px;height:1080px;overflow:hidden;background:var(--bg)}
+    .layer{position:absolute;inset:0;will-change:transform,opacity}
+    .center{display:flex;align-items:center;justify-content:center;flex-direction:column}
+    
+    /* Typography system */
+    .h1{font-size:72px;font-weight:700;line-height:1.1;letter-spacing:-2px;margin-bottom:24px}
+    .h2{font-size:48px;font-weight:600;line-height:1.2;letter-spacing:-1px;margin-bottom:16px}
+    .eyebrow{font-size:14px;font-weight:600;letter-spacing:0.05em;text-transform:uppercase;opacity:0.7;margin-bottom:12px;color:var(--muted)}
+    .subtitle{font-size:24px;font-weight:400;line-height:1.3;color:var(--muted);margin-bottom:32px}
+    .mono{font-family:"Geist Mono","SF Mono",Monaco,Consolas,"Liberation Mono",Menlo,monospace;font-size:14px}
+    
+    /* Panels */
+    .panel{background:var(--surface2);border:1px solid var(--border);border-radius:0;display:flex}
+    .panel-header{background:var(--surface);border-bottom:1px solid var(--border);padding:16px 24px;font-weight:600}
+    .panel-body{padding:24px;display:flex;gap:24px;flex-wrap:wrap}
+    
+    /* Stat bar */
+    .statbar{display:flex;gap:48px;align-items:flex-end;margin-bottom:40px}
+    .stat{text-align:center}
+    .stat-value{font-size:64px;font-weight:700;line-height:1;letter-spacing:-2px}
+    .stat-label{font-size:14px;font-weight:600;opacity:0.7;margin-bottom:4px}
+    .stat-sub{font-size:12px;opacity:0.5;margin-top:4px}
+    
+    /* Status chips */
+    .chip{display:inline-block;padding:6px 14px;border-radius:0;border:1px solid var(--line);font-size:12px;font-weight:500;text-transform:uppercase;letter-spacing:0.05em}
+    .chip-verified{background:var(--acid-bg);color:var(--ink);border-color:var(--acid)}
+    .chip-risk{background:var(--red-bg);color:var(--ink);border-color:var(--red)}
+    .chip-pending{background:var(--amber);color:#000;border-color:var(--amber)}
+    
+    /* Button */
+    .btn{background:transparent;border:1px solid var(--line);padding:10px 20px;border-radius:0;font-size:14px;font-weight:500;cursor:pointer;transition:all 0.15s}
+    .btn:hover{background:var(--surface);border-color:var(--text)}
+    .btn:disabled{opacity:0.5;cursor:not-allowed}
+    .btn.small{font-size:12px;padding:6px 12px}
+    
+    /* Table */
+    .table{width:100%;border-collapse:collapse}
+    .table th,.table td{padding:14px 16px;border-bottom:1px solid var(--line);text-align:left}
+    .table th{opacity:0.6;font-size:12px;font-weight:500;letter-spacing:0.05em;text-transform:uppercase}
+    
+    /* Quote */
+    .quote{border-left:4px solid var(--line);padding-left:24px;font-size:18px;line-height:1.6;opacity:0.95}
+    
+    /* Card for detail view */
+    .card{background:var(--surface);border:1px solid var(--border);border-radius:0}
+    
+    /* Section title */
+    .section-title{display:flex;align-items:center;gap:24px;margin-bottom:32px}
+    .section-title h2{font-size:32px;font-weight:600}
+    
+    /* Hero band */
+    .hero{background:linear-gradient(135deg,var(--bg) 0%,var(--surface) 100%);border:1px solid var(--line);padding:48px 64px;display:flex;flex-direction:column;gap:24px}
+    .hero h2{font-size:48px;font-weight:600;margin-bottom:16px}
+    .hero-meta{display:flex;gap:32px;align-items:center;opacity:0.8;font-size:14px}
+    
+    /* Hook text */
+    .hook{position:absolute;top:0;left:50%;transform:translate(-50%,50%);text-align:center;pointer-events:none;z-index:10}
+    .hook h1{font-size:96px;font-weight:800;line-height:1;letter-spacing:-4px;color:var(--ink);text-shadow:none}
+    .hook p{font-size:24px;font-weight:400;opacity:0.8;margin-top:24px}
+    .hook .highlight{color:var(--red);font-weight:600}
+    
+    /* Layout transitions */
+    .fade-in{opacity:0;transform:translateY(20px);transition:opacity 0.5s ease-out,transform 0.5s ease-out}
+    .fade-in.show{opacity:1;transform:none}
+  </style>
+</head>
+<body>
+  <div id="stage"></div>
+  
+  <script type="module">
+    // ===== DEMO DATA =====
+    const incidentControlId = "CTRL-INCIDENT-8_2";
+    const unaffectedControlId = "CTRL-AUDIT-9_1";
+    
+    const controls = [
+      {
+        controlId: incidentControlId,
+        contractId: "CONTRACT-NORTHSTAR-CLINIC",
+        sourceVersion: "v2",
+        sourceClause: "CLAUSE-V1-8_2",
+        clauseIdentifier: "8.2",
+        sourceQuote: "Notification within 24 hours.",
+        obligationType: "incident_notification",
+        responsibleParty: "supplier",
+        requiredAction: "Notify Customer within 24 hours",
+        triggerOrCondition: "Security incident discovered",
+        deadline: { value: 24, unit: "hours" },
+        requiredEvidence: ["incident timestamps", "notification log"],
+        acceptanceCriteria: ["Notification occurs within 24 hours."],
+        riskLevel: "HIGH",
+        riskReason: "Sensitive data + time-sensitive response.",
+        status: "CHANGE_REVIEW_REQUIRED",
+        linkedJiraIssueIds: ["SEC-1"],
+        amendmentImpactId: "AMEND-1",
+      },
+      {
+        controlId: unaffectedControlId,
+        contractId: "CONTRACT-NORTHSTAR-CLINIC",
+        sourceVersion: "v1",
+        sourceClause: "CLAUSE-V1-9_1",
+        clauseIdentifier: "9.1",
+        sourceQuote: "SOC 2 Type II report within 30 days.",
+        obligationType: "audit",
+        responsibleParty: "supplier",
+        requiredAction: "Provide SOC 2 Type II report",
+        deadline: { value: 30, unit: "days" },
+        requiredEvidence: ["SOC 2 Type II report"],
+        acceptanceCriteria: ["Current SOC 2 Type II report attached"],
+        riskLevel: "LOW",
+        riskReason: "Unchanged clause.",
+        status: "VERIFIED",
+        linkedJiraIssueIds: [],
+      }
+    ];
+    
+    const impact = {
+      impactId: "AMEND-1",
+      contractId: "CONTRACT-NORTHSTAR-CLINIC",
+      priorVersion: "1",
+      newVersion: "2",
+      changedClauses: [
+        {
+          clauseId: "CLAUSE-V1-8_2",
+          clauseIdentifier: "8.2",
+          oldText: "8.2 Supplier shall notify Customer of a security incident within 48 hours.",
+          newText: "8.2 Supplier shall notify Customer of a security incident within 24 hours.",
+          classification: "CHANGES_DEADLINE_OR_TRIGGER",
+          semanticImpact: "Incident notification deadline tightens from 48 hours to 24 hours.",
+        },
+      ],
+      affectedControls: [incidentControlId],
+      evaluatedControls: [
+        { controlId: incidentControlId, reason: "Clause 8.2 changed; incident evidence rechecked." },
+        { controlId: unaffectedControlId, reason: "Clause 9.1 was not changed; evidence + verdict untouched." },
+      ],
+      staleEvidence: ["EVID-V1-INCIDENT"],
+      requiredRemediation: [incidentControlId],
+      humanDecisionRequired: true,
+      humanDecision: "PENDING",
+    };
+    
+    // ===== SCENE RENDERER =====
+    const stage = document.getElementById('stage');
+    let currentState = 'hook';
+    
+    function renderHook() {
+      stage.innerHTML = '';
+      const hook = document.createElement('div');
+      hook.className = 'hook';
+      hook.innerHTML = '<div><h1>DONE ≠ <span class="highlight">PROVEN</span></h1></div><p>A Jira issue can be marked Done while the contractual obligation it represents remains unproven.</p>';
+      stage.appendChild(hook);
+      document.body.classList.add('hook-visible');
+    }
+    
+    function renderProblem() {
+      stage.innerHTML = '';
+      const container = document.createElement('div');
+      container.style.cssText = 'padding:48px 64px;display:flex;flex-direction:column;gap:24px';
+      container.innerHTML = `
+        <h2 class="fade-in show">The Problem</h2>
+        <p class="subtitle">Task status is not contractual obligation. Teams manage work in Jira. Contracts define what vendors are obligated to deliver. Audits demand proof. But these things often exist in disconnected places.</p>
+        <div style="display:flex;gap:120px;opacity:0.7">
+          <div style="text-align:center">
+            <div style="width:120px;height:80px;background:var(--surface2);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;margin-bottom:8px">JIRA</div>
+            <div style="font-size:14px">Completed task</div>
+          </div>
+          <div style="text-align:center">
+            <div style="width:120px;height:80px;background:var(--surface2);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;margin-bottom:8px">CONTRACT</div>
+            <div style="font-size:14px">Obligation</div>
+          </div>
+          <div style="text-align:center">
+            <div style="width:120px;height:80px;background:var(--surface2);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;margin-bottom:8px">EVIDENCE</div>
+            <div style="font-size:14px">Audit proof</div>
+          </div>
+        </div>
+      `;
+      stage.appendChild(container);
+    }
+    
+    function renderProduct() {
+      stage.innerHTML = '';
+      const container = document.createElement('div');
+      container.style.cssText = 'padding:48px 64px;display:flex;flex-direction:column;gap:32px';
+      container.innerHTML = `
+        <h2 class="fade-in show">Introducing Cordane</h2>
+        <p class="subtitle">Cordane connects contractual obligations to operational controls to Jira work to evidence. It shows what is proven, what is stale, what needs human review.</p>
+        <div class="statbar">
+          <div class="stat">
+            <div class="stat-value" style="color:var(--ink)">02</div>
+            <div class="stat-label">Obligations</div>
+          </div>
+          <div class="stat">
+            <div class="stat-value" style="color:var(--acid)">02</div>
+            <div class="stat-label">Verified</div>
+          </div>
+          <div class="stat">
+            <div class="stat-value" style="color:var(--red)">01</div>
+            <div class="stat-label">Stale</div>
+          </div>
+          <div class="stat">
+            <div class="stat-value" style="color:var(--amber)">01</div>
+            <div class="stat-label">Pending</div>
+          </div>
+        </div>
+      `;
+      stage.appendChild(container);
+    }
+    
+    function renderControlRoom() {
+      stage.innerHTML = '';
+      const panel = document.createElement('div');
+      panel.className = 'panel';
+      panel.style.cssText = 'background:var(--bg);border-color:var(--line)';
+      panel.innerHTML = `
+        <div class="panel-header">Control Room · CONTRACT-NORTHSTAR-CLINIC · v2</div>
+        <div class="panel-body" style="flex-direction:column;gap:24px">
+          <table class="table">
+            <thead>
+              <tr><th>Clause</th><th>Obligation</th><th>Risk</th><th>Status</th><th>Evidence</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><span class="mono">8.2</span><br><span style="opacity:0.6;font-size:12px">incident_notification</span></td>
+                <td>Notify Customer within 24 hours</td>
+                <td><span class="chip chip-risk">HIGH</span></td>
+                <td><span class="chip chip-pending">CHANGE REVIEW REQ</span></td>
+                <td><span class="chip chip-risk">STALE</span></td>
+              </tr>
+              <tr>
+                <td><span class="mono">9.1</span><br><span style="opacity:0.6;font-size:12px">audit</span></td>
+                <td>Provide SOC 2 Type II report</td>
+                <td><span class="chip chip-pending">LOW</span></td>
+                <td><span class="chip chip-verified">VERIFIED</span></td>
+                <td><span class="chip chip-verified">VALID</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      `;
+      stage.appendChild(panel);
+    }
+    
+    function renderAmendment() {
+      stage.innerHTML = '';
+      const container = document.createElement('div');
+      container.style.cssText = 'padding:0 64px 64px;display:flex;flex-direction:column;gap:24px';
+      container.innerHTML = `
+        <div class="hero">
+          <h2>Amendment Impact</h2>
+          <div style="display:flex;gap:48px;opacity:0.7">
+            <div>PRIOR v1</div>
+            <div>→</div>
+            <div style="text-align:center">
+              <div style="background:var(--acid-bg);color:var(--ink);display:inline-block;padding:8px 16px;border-radius:0;border:1px solid var(--acid);font-weight:600">NEW v2</div>
+            </div>
+          </div>
+        </div>
+        <div style="display:flex;gap:24px">
+          <div style="flex:1;background:var(--surface2);border:1px solid var(--red);border-radius:0;padding:24px">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
+              <h3 style="color:var(--red)">Affected Controls</h3>
+              <span class="chip chip-risk">1</span>
+            </div>
+            <div class="card" style="background:transparent;border-color:var(--red);margin-bottom:16px">
+              <div style="padding:16px">
+                <div class="eyebrow">CLAUSE 8.2</div>
+                <div class="quote" style="border-left-color:var(--red)">Notify Customer within 24 hours</div>
+                <div style="margin-top:12px;font-size:14px;color:var(--muted)">Changed from 48 hours to 24 hours</div>
+              </div>
+            </div>
+            <div style="background:var(--surface);border:1px solid var(--red);border-radius:0;padding:16px">
+              <div class="eyebrow">Evidence Invalidated</div>
+              <div style="display:flex;align-items:center;gap:8px;margin-top:8px">
+                <span class="mono" style="color:var(--red)">EVID-V1-INCIDENT</span>
+                <span class="chip chip-risk" style="background:var(--red-bg);border-color:var(--red)">Invalidated</span>
+              </div>
+            </div>
+          </div>
+          <div style="flex:1;background:var(--surface2);border:1px solid var(--acid);border-radius:0;padding:24px">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
+              <h3 style="color:var(--ink)">Preserved</h3>
+              <span class="chip chip-verified">1</span>
+            </div>
+            <div class="card" style="background:transparent;border-color:var(--acid)">
+              <div style="padding:16px">
+                <div class="eyebrow">CLAUSE 9.1</div>
+                <div class="quote" style="border-left-color:var(--acid)">Provide SOC 2 Type II report</div>
+                <div style="margin-top:12px;font-size:14px;color:var(--muted)">Unchanged clause; evidence remains valid</div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div style="display:flex;justify-content:center;align-items:center;gap:24px;padding:24px;background:var(--surface2);border:1px solid var(--line);border-radius:0">
+          <h3 style="margin:0">Human Confirmation Required</h3>
+          <button class="btn" style="background:var(--red);color:#fff;border-color:var(--red)">Approve Amendment</button>
+        </div>
+      `;
+      stage.appendChild(container);
+    }
+    
+    function renderOutcome() {
+      stage.innerHTML = '';
+      const panel = document.createElement('div');
+      panel.className = 'panel';
+      panel.style.cssText = 'background:var(--bg);border-color:var(--line)';
+      panel.innerHTML = `
+        <div class="panel-header">Control Detail · CTRL-INCIDENT-8_2 · v2</div>
+        <div class="panel-body" style="flex-direction:column;gap:24px">
+          <div style="display:flex;gap:48px">
+            <div style="flex:1">
+              <div class="eyebrow">Obligation</div>
+              <div style="font-size:18px;margin-bottom:12px">Notify Customer within 24 hours</div>
+              <div style="font-size:14px;color:var(--muted);opacity:0.7">Source: CLAUSE 8.2 · Risk: HIGH · Owner: supplier</div>
+            </div>
+            <div style="flex:1">
+              <div class="eyebrow">Linked Jira</div>
+              <div style="font-family:monospace">SEC-1</div>
+              <div style="font-size:14px;color:var(--muted);opacity:0.7">Status: In Progress</div>
+            </div>
+          </div>
+          <div style="display:flex;gap:48px;opacity:0.8">
+            <div style="flex:1">
+              <div class="eyebrow">Evidence Chain</div>
+              <div style="display:flex;flex-direction:column;gap:8px">
+                <div style="display:flex;align-items:center;gap:12px">
+                  <span style="width:16px;height:16px;border-radius:50%;background:var(--ink)"></span>
+                  <span>EVID-V1-INCIDENT</span>
+                  <span class="chip chip-risk">Invalidated</span>
+                </div>
+                <div style="display:flex;align-items:center;gap:12px;opacity:0.6">
+                  <span style="width:16px;height:16px;border-radius:50%;background:var(--muted)"></span>
+                  <span>NO NEW EVIDENCE</span>
+                </div>
+              </div>
+            </div>
+            <div style="flex:1">
+              <div class="eyebrow">Verification</div>
+              <div style="font-size:48px;font-weight:700;color:var(--red);margin-bottom:8px">NEEDS REVIEW</div>
+              <div style="font-size:14px;color:var(--muted)">Human confirmation required for amended clause</div>
+            </div>
+          </div>
+        </div>
+      `;
+      stage.appendChild(panel);
+    }
+    
+    function renderEnd() {
+      stage.innerHTML = '';
+      const container = document.createElement('div');
+      container.style.cssText = 'display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;gap:48px;text-align:center';
+      container.innerHTML = `
+        <h1 style="font-size:96px;font-weight:800;line-height:1.1;letter-spacing:-4px;color:var(--ink)">CORDANE</h1>
+        <p style="font-size:28px;font-weight:400;opacity:0.8">The contract changed. Did the work?</p>
+        <div style="display:flex;gap:24px;opacity:0.6">
+          <span class="chip chip-verified" style="font-size:14px;padding:8px 16px">ACTIVE: 2</span>
+          <span class="chip chip-risk" style="font-size:14px;padding:8px 16px;background:var(--red-bg);border-color:var(--red)">STALE: 1</span>
+          <span class="chip chip-pending" style="font-size:14px;padding:8px 16px">PENDING: 1</span>
+        </div>
+      `;
+      stage.appendChild(container);
+    }
+    
+    // ===== ANIMATION TIMELINE =====
+    const scenes = [
+      { duration: 8.5, render: renderHook },
+      { duration: 6.0, render: renderProblem },
+      { duration: 11.0, render: renderProduct },
+      { duration: 10.0, render: renderControlRoom },
+      { duration: 14.0, render: renderAmendment },
+      { duration: 11.5, render: renderOutcome },
+      { duration: 5.0, render: renderEnd }
+    ];
+    
+    let currentScene = 0;
+    let sceneStart = 0;
+    
+    document.fonts.ready.then(() => {
+      console.log('Fonts loaded, starting scene 0');
+      scenes[0].render();
+    });
+    
+    // Play animation
+    let startTime = null;
+    function animate(timestamp) {
+      if (!startTime) startTime = timestamp;
+      const elapsed = (timestamp - startTime) / 1000;
+      const sceneElapsed = elapsed - sceneStart;
+      
+      // Check for next scene
+      if (sceneElapsed >= scenes[currentScene].duration) {
+        currentScene++;
+        if (currentScene < scenes.length) {
+          sceneStart = elapsed;
+          scenes[currentScene].render();
+          console.log(`Scene ${currentScene}`);
+        }
+      }
+      
+      requestAnimationFrame(animate);
+    }
+    
+    requestAnimationFrame(animate);
+    
+    // Export for testing
+    window.seek = function(t) {
+      let totalTime = 0;
+      for (let i = 0; i < scenes.length; i++) {
+        totalTime += scenes[i].duration;
+        if (t < totalTime || i === scenes.length - 1) {
+          if (i !== currentScene) {
+            currentScene = i;
+            scenes[i].render();
+          }
+          break;
+        }
+      }
+    };
+    
+    window.ready = true;
+    console.log('Demo ready');
+  </script>
+</body>
+</html>

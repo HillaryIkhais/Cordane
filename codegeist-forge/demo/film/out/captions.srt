@@ -1,0 +1,55 @@
+1
+00:00:00,000 --> 00:00:08,500
+A Jira issue can be marked Done while the contractual obligation it represents remains unproven. That's the gap Cordane is built to close.
+
+2
+00:00:08,500 --> 00:00:14,500
+DONE ≠ PROVEN
+
+3
+00:00:14,500 --> 00:00:20,500
+Task status is not contractual obligation. Teams manage work in Jira. Contracts define what vendors are obligated to deliver. Audits demand proof. But these things often exist in disconnected places.
+
+4
+00:00:20,500 --> 00:00:31,500
+Cordane connects those layers. It begins with the contractual obligation, connects it to the operational control responsible for satisfying it, relates that control to Jira work, and evaluates the evidence available to support the obligation.
+
+5
+00:00:31,500 --> 00:00:38,500
+Here's an important distinction. Evidence that a control was designed is not the same as evidence that it operated. A policy can describe a quarterly review process. It cannot prove that the review was actually performed.
+
+6
+00:00:38,500 --> 00:00:48,500
+Cordane treats control design and operating effectiveness as separate questions. It does not simply accept a completed Jira task as proof. Evidence must satisfy the relevant verification requirements.
+
+7
+00:00:48,500 --> 00:00:56,500
+But contracts do not remain static. An amendment can change what a vendor is required to do. When that happens, Cordane assesses the impact on existing verification.
+
+8
+00:00:56,500 --> 00:01:08,500
+Evidence affected by the changed requirement is no longer treated as valid proof. Unrelated evidence is preserved.
+
+9
+00:01:08,500 --> 00:01:19,500
+Clause 8.2: 48 hours to 24 hours. A controlled signal propagates across affected evidence. Unaffected evidence remains intact. Human accountability gates each decision.
+
+10
+00:01:19,500 --> 00:01:28,000
+Clause, obligation, control, evidence, receipt. Every claim traces to proof.
+
+11
+00:01:28,000 --> 00:01:35,000
+Now the organisation can see what the contract requires, which controls address those requirements, what evidence supports them, what has become invalid and what still needs attention.
+
+12
+00:01:35,000 --> 00:01:48,500
+Cordane turns contractual obligations into something that can be evaluated against operational evidence—not merely reported as completed because a ticket was closed.
+
+13
+00:01:48,500 --> 00:01:55,000
+CORDANE. THE CONTRACT CHANGED. DID THE WORK?
+
+14
+00:01:55,000 --> 00:01:59,500
+Cordane: the contract changed. Did the work?
